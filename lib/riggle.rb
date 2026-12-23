@@ -481,8 +481,9 @@ module Riggle
         when "vn" then normal_values << Vec3.new(x: fields[0].to_f, y: fields[1].to_f, z: fields[2].to_f)
         when "usemtl" then material_name = fields.join(" ")
         when "mtllib"
-          file = File.expand_path(fields.join(" "), base_dir)
-          materials.merge!(MTL.load(file)) if File.file?(file)
+          files = [fields.join(" "), *fields].map { |name| File.expand_path(name, base_dir) }
+          files = files.first(1) if File.file?(files.first)
+          files.each { |file| materials.merge!(MTL.load(file)) if File.file?(file) }
         when "f"
           raise ArgumentError, "OBJ face needs at least three vertices" if fields.length < 3
           face = fields.map { |token| parse_vertex(token, positions.length, uvs.length, normal_values.length) }
@@ -572,17 +573,33 @@ module Riggle
       Riggle.read_text(path).each_line do |line|
         fields = line.split
         next if fields.empty? || fields.first.start_with?("#")
-        case fields.shift
-        when "newmtl"
+        keyword = fields.shift
+        if keyword == "newmtl"
           current = Material.new(name: fields.join(" "), base_color_factor: [1, 1, 1, 1])
           result[current.name] = current
-        when "Kd" then current.base_color_factor = fields.map(&:to_f) + [1]
+        end
+        next unless current
+
+        case keyword
+        when "Kd" then current.base_color_factor = fields.first(3).map(&:to_f) + [current.base_color_factor[3]]
+        when "Ke" then current.emissive = fields.first(3).map(&:to_f)
         when "d" then current.base_color_factor[3] = fields.first.to_f
-        when "map_Kd" then current.base_color_texture = TextureRef.new(path: File.expand_path(fields.join(" "), File.dirname(path)))
+        when "Tr" then current.base_color_factor[3] = 1.0 - fields.first.to_f
+        when "map_Kd" then current.base_color_texture = TextureRef.new(path: File.expand_path(texture_name(fields), File.dirname(path)))
         end
       end
       result
     end
+
+    def texture_name(fields)
+      name = fields.dup
+      while name.length > 1 && name.first.match?(/\A-[a-z]+\z/i)
+        name.shift
+        name.shift while name.length > 1 && name.first.match?(/\A(?:[-+]?\d*\.?\d+|on|off)\z/i)
+      end
+      name.join(" ")
+    end
+    private_class_method :texture_name
   end
 
   module GLTF

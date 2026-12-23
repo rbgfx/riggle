@@ -8,6 +8,7 @@
 - Generate one normal per face with `normals: :flat`, which previously averaged them.
 - Smooth generated OBJ normals across UV, normal, and material seams, including with `normals: :force_smooth`.
 - Read OBJ and MTL files that contain Latin-1 bytes or a byte order mark.
+- Keep MTL opacity set before `Kd`, read `Tr`, `Ke`, and several `mtllib` files, and skip `map_Kd` options.
 
 ## [0.1.2] - 2026-09-26
 

@@ -279,6 +279,21 @@ RSpec.describe Riggle do
     end
   end
 
+  it "reads MTL opacity, emission, and texture options in any order" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "model.obj")
+      File.write(path, "mtllib first.mtl second.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl glass\nf 1 2 3\nusemtl lamp\nf 1 2 3\n")
+      File.write(File.join(directory, "first.mtl"), "d 0.1\nnewmtl glass\nd 0.5\nKd 1 0 0\nmap_Kd -s 1 1.5 1 -clamp on my glass.png\n")
+      File.write(File.join(directory, "second.mtl"), "newmtl lamp\nTr 0.25\nKe 3 2 1\n")
+      glass, lamp = Riggle.load(path).meshes.first.primitives.map(&:material)
+
+      expect(glass.base_color_factor).to eq([1.0, 0.0, 0.0, 0.5])
+      expect(glass.base_color_texture.path).to eq(File.join(directory, "my glass.png"))
+      expect(lamp.base_color_factor.last).to eq(0.75)
+      expect(lamp.emissive).to eq([3.0, 2.0, 1.0])
+    end
+  end
+
   it "gives every face its own normal in flat mode" do
     Dir.mktmpdir do |directory|
       path = File.join(directory, "corner.obj")
