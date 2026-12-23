@@ -17,6 +17,7 @@
 - Ignore glTF animation channels without a target node and reject samplers whose input and output counts differ.
 - Add `Scene#world_matrices`, and treat omitted node translations, rotations, and scales as identity.
 - Speed up linear blend and dual quaternion skinning without changing the results.
+- Load glTF accessors and OBJ faces faster.
 
 ## [0.1.2] - 2026-09-26
 

@@ -525,6 +525,7 @@ module Riggle
       groups = Hash.new { |hash, key| hash[key] = { vertices: {}, positions: [], uvs: [], normals: [], indices: [], faces: [] } }
       material_name = "default"
       materials = {}
+      corners = {}
       lines.each do |line|
         line = line.strip
         next if line.empty? || line.start_with?("#")
@@ -540,7 +541,9 @@ module Riggle
           files.each { |file| materials.merge!(MTL.load(file)) if File.file?(file) }
         when "f"
           raise ArgumentError, "OBJ face needs at least three vertices" if fields.length < 3
-          face = fields.map { |token| parse_vertex(token, positions.length, uvs.length, normal_values.length) }
+          face = fields.map do |token|
+            corners[token] || parse_vertex(token, positions.length, uvs.length, normal_values.length).tap { |corner| corners[token] = corner unless token.include?("-") }
+          end
           triangles = if triangulate && face.length > 3
             (1...face.length - 1).map { |index| [face[0], face[index], face[index + 1]] }
           else
@@ -703,13 +706,21 @@ module Riggle
           raise ArgumentError, "invalid glTF accessor stride" unless stride.is_a?(Integer) && stride >= value_size
           needed = value_count.zero? ? 0 : (value_count - 1) * stride + value_size
           raise ArgumentError, "glTF accessor exceeds buffer view" if start + needed > view_end
-          Array.new(value_count) { |item| raw.byteslice(start + item * stride, value_size).unpack(value_format * value_components) }
+          if stride == value_size
+            values = raw.unpack("#{value_format}#{value_count * value_components}", offset: start)
+            next value_components == 1 ? values : values.each_slice(value_components).to_a
+          end
+          template = "#{value_format}#{value_components}"
+          Array.new(value_count) do |item|
+            value = raw.unpack(template, offset: start + item * stride)
+            value_components == 1 ? value.first : value
+          end
         end
         values = if view
           read_values.call(view, definition.fetch("byteOffset", 0), count, format, item_size, components)
         else
           raise ArgumentError, "glTF accessor count is missing" unless count
-          Array.new(count) { Array.new(components, 0) }
+          Array.new(count) { components == 1 ? 0 : Array.new(components, 0) }
         end
         values.map! { |value| normalize(value, definition["componentType"]) } if definition["normalized"]
         sparse = definition["sparse"]
@@ -719,7 +730,7 @@ module Riggle
           index_view = view_at.call(sparse.fetch("indices").fetch("bufferView"))
           index_component = sparse.fetch("indices").fetch("componentType")
           index_format = { 5121 => "C", 5123 => "S<", 5125 => "L<" }.fetch(index_component) { raise ArgumentError, "invalid sparse index component type" }
-          index_values = read_values.call(index_view, sparse["indices"].fetch("byteOffset", 0), sparse_count, index_format, format_size(index_format), 1).map(&:first)
+          index_values = read_values.call(index_view, sparse["indices"].fetch("byteOffset", 0), sparse_count, index_format, format_size(index_format), 1)
           value_view = view_at.call(sparse.fetch("values").fetch("bufferView"))
           sparse_values = read_values.call(value_view, sparse["values"].fetch("byteOffset", 0), sparse_count, format, item_size, components)
           index_values.each_with_index do |target, sparse_index|
@@ -729,7 +740,7 @@ module Riggle
             values[target] = value
           end
         end
-        values.map { |value| definition["type"] == "SCALAR" ? value.first : value }
+        values
       end
       image_refs = json.fetch("images", []).map do |image|
         uri = image["uri"]
@@ -925,16 +936,16 @@ module Riggle
     end
     private_class_method :format_size
 
-    def normalize(values, component)
-      values.map do |value|
-        case component
-        when 5120 then [value / 127.0, -1.0].max
-        when 5122 then [value / 32_767.0, -1.0].max
-        when 5121 then value / 255.0
-        when 5123 then value / 65_535.0
-        when 5125 then value / 4_294_967_295.0
-        else value
-        end
+    def normalize(value, component)
+      return value.map { |item| normalize(item, component) } if value.is_a?(Array)
+
+      case component
+      when 5120 then [value / 127.0, -1.0].max
+      when 5122 then [value / 32_767.0, -1.0].max
+      when 5121 then value / 255.0
+      when 5123 then value / 65_535.0
+      when 5125 then value / 4_294_967_295.0
+      else value
       end
     end
     private_class_method :normalize
