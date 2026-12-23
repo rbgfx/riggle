@@ -22,6 +22,7 @@ Riggle turns common 3D asset files into small Ruby scene objects: meshes, primit
 - Node transforms, materials, animation channels, and multiple scenes.
 - Linear blend skinning (LBS) and dual quaternion skinning (DQS).
 - Morph targets with animated weights.
+- Bounding boxes of posed scenes and primitives.
 - An optional RBGL adapter for vertex and index buffers.
 - Defaults for missing normals, UVs, and colors when adapting to RBGL.
 
@@ -78,6 +79,19 @@ entry of `scene.scenes` to visit another, such as
 identity, because skinning already returns world positions. `node` is `nil` for
 OBJ files.
 
+`scene.bounds` is the axis-aligned box around those meshes in world space, with
+the current pose and morph weights. It has `min`, `max`, `center`, and the
+`radius` of the sphere around the box, so you can place a camera that sees the
+whole model. `primitive.bounds` is the box of one primitive in its own
+coordinates. Both are `nil` when there is nothing to draw:
+
+~~~ruby
+bounds = Riggle.load("room.glb").bounds
+field_of_view = Math::PI / 4
+distance = bounds.radius / Math.sin(field_of_view / 2)
+target = bounds.center.to_a
+~~~
+
 `primitive.mode` is `:triangles`, `:lines`, or `:points`, and says how to read
 `primitive.indices`. glTF files can mix them. OBJ files hold only `:triangles`.
 Texture coordinates start at the top left of the image for both formats, as in
@@ -113,6 +127,9 @@ context.bind_vertex_buffer(vertex_buffer)
 context.bind_index_buffer(index_buffer)
 context.draw_elements(primitive.mode, primitive.indices.length)
 ~~~
+
+Riggle matrices are row-major and Larb matrices are column-major. Convert one
+with `Larb::Mat4.new(matrix.values).transpose`.
 
 Pass an <code>RBGL::Engine::VertexLayout</code> to select an explicit layout.
 

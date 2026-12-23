@@ -661,6 +661,43 @@ RSpec.describe Riggle do
     end
   end
 
+  it "bounds the vertices that a primitive draws" do
+    positions = [[-1, 2, 0], [3, 0, 1], [0, 1, -5], [100, 100, 100]].map { |x, y, z| Riggle::Vec3.new(x: x, y: y, z: z) }
+    bounds = Riggle::Primitive.new(positions: positions, indices: [0, 1, 2, 2, 1, 0]).bounds
+
+    expect([bounds.min, bounds.max].map(&:to_a)).to eq([[-1, 0, -5], [3, 2, 1]])
+    expect(bounds.center.to_a).to eq([1.0, 1.0, -2.0])
+    expect(bounds.radius).to be_within(1e-12).of(Math.sqrt(14))
+    expect(Riggle::Primitive.new(positions: positions).bounds.max.to_a).to eq([100, 100, 100])
+    expect(Riggle::Primitive.new(positions: [], indices: []).bounds).to be_nil
+  end
+
+  it "bounds a scene as it is placed, morphed, and skinned" do
+    vec = ->(*values) { Riggle::Vec3.new(x: values[0], y: values[1], z: values[2]) }
+    primitive = lambda do |**options|
+      Riggle::Primitive.new(positions: [vec.call(0, 0, 0), vec.call(1, 0, 0), vec.call(0, 1, 0)], indices: [0, 1, 2], **options)
+    end
+    target = Riggle::MorphTarget.new(positions: [vec.call(0, 0, 0), vec.call(0, 0, 0), vec.call(0, 4, 0)])
+    meshes = [primitive.call, primitive.call(targets: [target]), primitive.call(joints: [[0]] * 3, weights: [[1.0]] * 3)].map { |part| Riggle::Mesh.new(primitives: [part]) }
+    turn = Riggle::Quat.new(x: 0, y: 0, z: Math.sqrt(0.5), w: Math.sqrt(0.5))
+    nodes = [
+      Riggle::Node.new(mesh: meshes[0], translation: vec.call(10, 0, 0), rotation: turn),
+      Riggle::Node.new(mesh: meshes[1], weights: [0.5]),
+      Riggle::Node.new(mesh: meshes[2], skin: 0, translation: vec.call(50, 0, 0)),
+      Riggle::Node.new(translation: vec.call(0, 0, -7))
+    ]
+    scene = Riggle::Scene.new(meshes: meshes, nodes: nodes, skins: [Riggle::Skin.new(joints: [3])])
+    range = ->(*visible) { scene.bounds(Riggle::SubScene.new(nodes: visible)).to_a.map { |corner| corner.to_a.map { |value| value.round(9) } } }
+
+    expect(range.call(0)).to eq([[9, 0, 0], [10, 1, 0]])
+    expect(range.call(1)).to eq([[0, 0, 0], [1, 3, 0]])
+    expect(range.call(2)).to eq([[0, 0, -7], [1, 1, -7]])
+    expect(range.call(0, 1, 2)).to eq([[0, 0, -7], [10, 3, 0]])
+    expect(scene.bounds).to eq(scene.bounds(Riggle::SubScene.new(nodes: [0, 1, 2])))
+    expect(scene.bounds(Riggle::SubScene.new(nodes: []))).to be_nil
+    expect(Riggle::Scene.new(meshes: meshes.first(1)).bounds.max.to_a).to eq([1, 1, 0])
+  end
+
   it "transposes glTF column-major node matrices before transforming points" do
     path = File.join(Dir.tmpdir, "riggle-matrix.gltf")
     File.write(path, JSON.generate("asset" => { "version" => "2.0" }, "nodes" => [{ "matrix" => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 3, 4, 5, 1] }]))

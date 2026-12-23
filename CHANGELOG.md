@@ -24,6 +24,7 @@
 - Load glTF points and lines, which previously failed. `Primitive#mode` tells them apart from triangles.
 - Count the `v` texture coordinate of OBJ files from the top of the image, as glTF, RBGL, and Caustics do. Textured OBJ models rendered upside down. Remove any `1 - v` that your code applies to them.
 - Speed up `Mat4#transform`.
+- Add `Scene#bounds` and `Primitive#bounds`, for placing a camera around a model.
 
 ## [0.1.2] - 2026-09-26
 

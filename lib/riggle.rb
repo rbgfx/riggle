@@ -108,6 +108,24 @@ module Riggle
     def identity_values = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
   end
 
+  Bounds = Struct.new(:min, :max, keyword_init: true) do
+    def self.around(points)
+      return if points.empty?
+
+      axes = [points.map(&:x), points.map(&:y), points.map(&:z)].map(&:minmax)
+      min, max = axes.transpose.map { |x, y, z| Vec3.new(x: x, y: y, z: z) }
+      new(min: min, max: max)
+    end
+
+    def center = (min + max) * 0.5
+
+    # The radius of the sphere around #center that contains the box.
+    def radius
+      half = (max - min) * 0.5
+      Math.sqrt(half.dot(half))
+    end
+  end
+
   Material = Struct.new(:name, :base_color_factor, :base_color_texture, :emissive, :alpha_mode, keyword_init: true)
   TextureRef = Struct.new(:path, :image, keyword_init: true)
   MorphTarget = Struct.new(:positions, :normals, keyword_init: true)
@@ -122,6 +140,11 @@ module Riggle
         morphed.positions = blend_targets(positions, targets.map(&:positions), weights)
         morphed.normals = blend_targets(normals, targets.map(&:normals), weights).map(&:normalize) if normals
       end
+    end
+
+    # Ignores vertices that no index refers to, because glTF primitives can share vertex data.
+    def bounds
+      Bounds.around(indices ? indices.uniq.map { |index| positions[index] } : positions)
     end
 
     def to_rbgl(**options)
@@ -488,6 +511,17 @@ module Riggle
         pending.concat(node.children.to_a.reverse)
       end
       self
+    end
+
+    def bounds(sub_scene = default_scene)
+      boxes = each_mesh(sub_scene).flat_map do |mesh, matrix, node|
+        mesh.primitives.filter_map do |primitive|
+          posed = node ? primitive.morph(node.weights) : primitive
+          positions = Skinning.apply(posed, node&.skin && @skins[node.skin], self)
+          Primitive.new(positions: positions.map { |position| matrix.transform(position) }, indices: primitive.indices).bounds
+        end
+      end
+      Bounds.around(boxes.flat_map(&:to_a))
     end
 
     def world_matrix(node)
