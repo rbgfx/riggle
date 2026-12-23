@@ -28,6 +28,8 @@
 - Add `Scene#bounds` and `Primitive#bounds`, for placing a camera around a model.
 - Load glTF files whose images Tessel cannot decode, such as JPEG. Loading stopped with `Tessel::UnsupportedError`. A warning now names the images, and their textures have no `image`.
 - Support `KHR_texture_transform`, and read the glTF UV set that the base color texture names. `Primitive#uvs` always came from `TEXCOORD_0`, and files that require the extension failed to load.
+- Add `Scene#world_primitives`, which returns the primitives of the posed scene in world space, and reverses the faces of mirrored nodes.
+- Read `metallic`, `roughness`, `metallic_roughness_texture`, and `emissive_texture` of glTF materials, and multiply `emissive` by `KHR_materials_emissive_strength`. Files that require the extension failed to load.
 
 ## [0.1.2] - 2026-09-26
 

@@ -771,6 +771,63 @@ RSpec.describe Riggle do
     expect(Riggle::Scene.new(meshes: meshes.first(1)).bounds.max.to_a).to eq([1, 1, 0])
   end
 
+  it "returns the primitives of a posed scene in world space" do
+    vec = ->(*values) { Riggle::Vec3.new(x: values[0], y: values[1], z: values[2]) }
+    primitive = lambda do |**options|
+      Riggle::Primitive.new(positions: [vec.call(0, 0, 0), vec.call(1, 0, 0), vec.call(0, 1, 0)], indices: [0, 1, 2], **options)
+    end
+    slope = vec.call(1, 0, 1).normalize
+    lift = Riggle::MorphTarget.new(positions: [vec.call(0, 0, 4)] * 3)
+    parts = [
+      primitive.call(normals: [slope] * 3, joints: [[1, 0]] * 3, weights: [[0.5, 0.5]] * 3),
+      primitive.call(targets: [lift]),
+      primitive.call(normals: [vec.call(0, 0, 1)] * 3, joints: [[0]] * 3, weights: [[1.0]] * 3),
+      primitive.call(joints: [[1]] * 3, weights: [[1.0]] * 3)
+    ]
+    nodes = [
+      Riggle::Node.new(mesh: Riggle::Mesh.new(primitives: [parts[0]]), translation: vec.call(5, 0, 0), scale: vec.call(-2, 1, 1)),
+      Riggle::Node.new(mesh: Riggle::Mesh.new(primitives: [parts[1]]), weights: [0.5]),
+      Riggle::Node.new(mesh: Riggle::Mesh.new(primitives: [parts[2]]), skin: 0, translation: vec.call(50, 0, 0)),
+      Riggle::Node.new(rotation: Riggle::Quat.new(x: 0, y: 0, z: Math.sqrt(0.5), w: Math.sqrt(0.5))),
+      Riggle::Node.new(mesh: Riggle::Mesh.new(primitives: [parts[3]]), skin: 0)
+    ]
+    scene = Riggle::Scene.new(nodes: nodes, skins: [Riggle::Skin.new(joints: [3])])
+    points = ->(vectors) { vectors.map { |vector| vector.to_a.map { |value| value.round(9) } } }
+    placed = ->(*visible) { scene.world_primitives(Riggle::SubScene.new(nodes: visible)) }
+
+    mirrored = placed.call(0).first
+    expect(points.call(mirrored.positions)).to eq([[5, 0, 0], [3, 0, 0], [5, 1, 0]])
+    expect(points.call(mirrored.normals).first).to eq([-1 / Math.sqrt(5), 0, 2 / Math.sqrt(5)].map { |value| value.round(9) })
+    expect(mirrored.indices).to eq([0, 2, 1])
+    expect(points.call(placed.call(1).first.positions)).to eq([[0, 0, 2], [1, 0, 2], [0, 1, 2]])
+    skinned = placed.call(2).first
+    expect(points.call(skinned.positions)).to eq([[0, 0, 0], [0, 1, 0], [-1, 0, 0]])
+    expect(points.call(Riggle::Skinning.apply(skinned, nil, scene))).to eq(points.call(skinned.positions))
+    expect { placed.call(4) }.to raise_error(ArgumentError, /joint index/)
+    expect(placed.call(0, 1, 2).length).to eq(3)
+    expect(parts[0].indices).to eq([0, 1, 2])
+    expect(Riggle::Scene.new(meshes: [Riggle::Mesh.new(primitives: [parts[1]])]).world_primitives).to eq([parts[1]])
+  end
+
+  it "reads the metal, roughness, and emission of glTF materials" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "materials.gltf")
+      materials = [
+        { "pbrMetallicRoughness" => { "metallicFactor" => 0, "roughnessFactor" => 0.25, "metallicRoughnessTexture" => { "index" => 0 } }, "emissiveFactor" => [1, 1, 1], "emissiveTexture" => { "index" => 0 } },
+        { "emissiveFactor" => [1, 0.5, 0], "extensions" => { "KHR_materials_emissive_strength" => { "emissiveStrength" => 4 } } }
+      ]
+      File.binwrite(File.join(directory, "image.png"), "")
+      File.write(path, JSON.generate("asset" => { "version" => "2.0" }, "extensionsRequired" => ["KHR_materials_emissive_strength"],
+                                     "images" => [{ "uri" => "image.png" }], "textures" => [{ "source" => 0 }], "materials" => materials))
+      textured, lamp = Riggle.load(path, load_images: false).materials
+
+      expect([textured.metallic, textured.roughness, textured.emissive]).to eq([0, 0.25, [1, 1, 1]])
+      expect([textured.metallic_roughness_texture, textured.emissive_texture].map(&:path)).to all(end_with("image.png"))
+      expect([lamp.metallic, lamp.roughness, lamp.emissive]).to eq([1, 1, [4, 2, 0]])
+      expect([lamp.metallic_roughness_texture, lamp.emissive_texture]).to eq([nil, nil])
+    end
+  end
+
   it "transposes glTF column-major node matrices before transforming points" do
     path = File.join(Dir.tmpdir, "riggle-matrix.gltf")
     File.write(path, JSON.generate("asset" => { "version" => "2.0" }, "nodes" => [{ "matrix" => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 3, 4, 5, 1] }]))

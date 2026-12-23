@@ -126,7 +126,7 @@ module Riggle
     end
   end
 
-  Material = Struct.new(:name, :base_color_factor, :base_color_texture, :emissive, :alpha_mode, keyword_init: true)
+  Material = Struct.new(:name, :base_color_factor, :base_color_texture, :emissive, :alpha_mode, :metallic, :roughness, :metallic_roughness_texture, :emissive_texture, keyword_init: true)
   TextureRef = Struct.new(:path, :image, keyword_init: true)
   MorphTarget = Struct.new(:positions, :normals, keyword_init: true)
   Primitive = Struct.new(:positions, :normals, :uvs, :colors, :indices, :material, :joints, :weights, :targets, :mode, keyword_init: true) do
@@ -258,19 +258,38 @@ module Riggle
       apply_linear_blend_normals(primitive, matrices)
     end
 
+    # Moves a primitive with one matrix per joint, or with the first one when it has no joints.
+    def deform(primitive, matrices)
+      check_joints(primitive, matrices.length)
+      primitive.dup.tap do |deformed|
+        deformed.positions = apply_linear_blend(primitive, matrices)
+        deformed.normals = apply_linear_blend_normals(primitive, matrices) if primitive.normals
+        deformed.joints = deformed.weights = deformed.targets = nil
+      end
+    end
+
     def joint_matrices(primitive, skin, scene)
+      check_joints(primitive, skin.joints.length)
+      skin_matrices(skin, scene)
+    end
+    private_class_method :joint_matrices
+
+    def check_joints(primitive, count)
       primitive.joints&.each do |indices|
         indices.each do |index|
-          raise ArgumentError, "invalid skin joint index: #{index}" unless index.is_a?(Integer) && index >= 0 && index < skin.joints.length
+          raise ArgumentError, "invalid skin joint index: #{index}" unless index.is_a?(Integer) && index >= 0 && index < count
         end
       end
+    end
+    private_class_method :check_joints
+
+    def skin_matrices(skin, scene)
       world = scene.world_matrices
       skin.joints.map.with_index do |joint, index|
         matrix = joint.is_a?(Integer) && joint >= 0 && world[joint] || scene.world_matrix(joint)
         matrix * (skin.inverse_bind_matrices&.[](index) || Mat4.identity)
       end
     end
-    private_class_method :joint_matrices
 
     def apply_linear_blend(primitive, matrices)
       rows = matrices.map(&:values)
@@ -524,6 +543,24 @@ module Riggle
       Bounds.around(boxes.flat_map(&:to_a))
     end
 
+    # Returns each primitive morphed, skinned, and moved to world space, in the current pose.
+    def world_primitives(sub_scene = default_scene)
+      skinned = Hash.new { |matrices, index| matrices[index] = Skinning.skin_matrices(@skins[index], self) }
+      each_mesh(sub_scene).flat_map do |mesh, matrix, node|
+        next mesh.primitives unless node
+
+        mesh.primitives.map do |primitive|
+          morphed = primitive.morph(node.weights)
+          next Skinning.deform(morphed, skinned[node.skin]) if node.skin
+
+          placed = morphed.dup
+          placed.joints = placed.weights = nil
+          placed.indices = reverse_faces(placed.indices) if placed.indices && placed.mode == :triangles && mirrored?(matrix)
+          Skinning.deform(placed, [matrix])
+        end
+      end
+    end
+
     def world_matrix(node)
       if node.is_a?(Integer)
         index = node
@@ -568,6 +605,13 @@ module Riggle
     end
 
     private
+
+    def mirrored?(matrix)
+      x, y, z = Array.new(3) { |column| Vec3.new(x: matrix[0, column], y: matrix[1, column], z: matrix[2, column]) }
+      x.cross(y).dot(z).negative?
+    end
+
+    def reverse_faces(indices) = indices.each_slice(3).flat_map { |first, second, third| [first, third, second] }
 
     def local_matrix(node)
       node.matrix || Mat4.trs(node.translation || Vec3.new(x: 0, y: 0, z: 0), node.rotation || Quat.new(x: 0, y: 0, z: 0, w: 1), node.scale || Vec3.new(x: 1, y: 1, z: 1))
@@ -730,7 +774,7 @@ module Riggle
     module_function
 
     COMPONENTS = { "SCALAR" => 1, "VEC2" => 2, "VEC3" => 3, "VEC4" => 4, "MAT2" => 4, "MAT3" => 9, "MAT4" => 16 }.freeze
-    EXTENSIONS = %w[KHR_mesh_quantization KHR_texture_transform].freeze
+    EXTENSIONS = %w[KHR_materials_emissive_strength KHR_mesh_quantization KHR_texture_transform].freeze
     MODES = %i[points lines lines lines triangles triangles triangles].each_with_index.to_h { |mode, index| [index, mode] }.freeze
     IMAGE_TYPES = { /\A\xFF\xD8\xFF/n => "JPEG", /\ARIFF.{4}WEBP/mn => "WebP", /\A\xABKTX/n => "KTX" }.freeze
     FORMATS = { 5120 => "c", 5121 => "C", 5122 => "s<", 5123 => "S<", 5125 => "L<", 5126 => "e" }.freeze
@@ -842,8 +886,20 @@ module Riggle
       textures = json.fetch("textures", []).map { |texture| texture.key?("source") ? reference.call(image_refs, texture["source"], "image") : nil }
       materials = json.fetch("materials", []).map do |material|
         pbr = material["pbrMetallicRoughness"] || {}
-        texture = pbr["baseColorTexture"] && reference.call(textures, pbr["baseColorTexture"]["index"], "texture")
-        Material.new(name: material["name"], base_color_factor: pbr["baseColorFactor"] || [1, 1, 1, 1], base_color_texture: texture, emissive: material["emissiveFactor"] || [0, 0, 0], alpha_mode: material["alphaMode"] || "OPAQUE")
+        texture = ->(mapping) { mapping && reference.call(textures, mapping["index"], "texture") }
+        strength = material.dig("extensions", "KHR_materials_emissive_strength", "emissiveStrength")
+        emissive = material["emissiveFactor"] || [0, 0, 0]
+        Material.new(
+          name: material["name"],
+          base_color_factor: pbr["baseColorFactor"] || [1, 1, 1, 1],
+          base_color_texture: texture.call(pbr["baseColorTexture"]),
+          metallic: pbr.fetch("metallicFactor", 1.0),
+          roughness: pbr.fetch("roughnessFactor", 1.0),
+          metallic_roughness_texture: texture.call(pbr["metallicRoughnessTexture"]),
+          emissive: strength ? emissive.map { |value| value * strength } : emissive,
+          emissive_texture: texture.call(material["emissiveTexture"]),
+          alpha_mode: material["alphaMode"] || "OPAQUE"
+        )
       end
       meshes = json.fetch("meshes", []).map do |mesh|
         primitives = mesh.fetch("primitives").map do |primitive|

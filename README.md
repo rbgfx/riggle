@@ -62,22 +62,30 @@ primitive = scene.meshes.first.primitives.first
 puts primitive.positions.length
 ~~~
 
-Place every mesh of a model in the world. This works the same for OBJ and glTF
-files:
+Get every primitive of a model in world space. This works the same for OBJ and
+glTF files:
 
 ~~~ruby
-Riggle.load("room.glb").each_mesh do |mesh, matrix, node|
-  mesh.primitives.each do |primitive|
-    positions = primitive.positions.map { |position| matrix.transform(position) }
-  end
+Riggle.load("room.glb").world_primitives.each do |primitive|
+  puts "#{primitive.material&.name}: #{primitive.positions.length} vertices"
 end
 ~~~
 
-A glTF file can hold several scenes. `each_mesh` visits the default one. Pass an
+`world_primitives` applies node transforms, morph weights, and linear blend
+skinning to the positions and normals. Use `each_mesh` to get the meshes in their
+own coordinates and apply the matrices yourself, for example in a shader:
+
+~~~ruby
+Riggle.load("room.glb").each_mesh do |mesh, matrix, node|
+  puts "#{mesh.name} at #{matrix.transform(Riggle::Vec3.new(x: 0, y: 0, z: 0)).to_a}"
+end
+~~~
+
+A glTF file can hold several scenes. Both methods visit the default one. Pass an
 entry of `scene.scenes` to visit another, such as
-`scene.each_mesh(scene.scenes.last)`. The matrix of a skinned mesh is the
-identity, because skinning already returns world positions. `node` is `nil` for
-OBJ files.
+`scene.world_primitives(scene.scenes.last)`. `each_mesh` yields the identity
+matrix for a skinned mesh, because skinning already returns world positions.
+`node` is `nil` for OBJ files.
 
 `scene.bounds` is the axis-aligned box around those meshes in world space, with
 the current pose and morph weights. It has `min`, `max`, `center`, and the
@@ -101,25 +109,34 @@ RBGL.
 OBJ and glTF files. Use `:force_smooth` to replace existing normals, or `:flat`
 for one normal per face. `:flat` gives every face its own vertices.
 
-Pose a glTF model, then morph and skin each primitive of a node:
+Pose an animated glTF model before you read its primitives:
 
 ~~~ruby
 scene = Riggle.load("character.glb")
 scene.apply_pose!(scene.animations.first.sample(1.25, loop: true))
+primitives = scene.world_primitives
+~~~
 
+To use dual quaternion skinning, or to deform only one node, call the steps
+yourself:
+
+~~~ruby
 node = scene.nodes.find(&:mesh)
 skin = scene.skins[node.skin] if node.skin
 node.mesh.primitives.each do |primitive|
   morphed = primitive.morph(node.weights)
-  positions = Riggle::Skinning.apply(morphed, skin, scene)
-  normals = Riggle::Skinning.apply_normals(morphed, skin, scene)
+  positions = Riggle::Skinning.apply(morphed, skin, scene, method: :dqs)
+  normals = Riggle::Skinning.apply_normals(morphed, skin, scene, method: :dqs)
 end
 ~~~
 
 Use `scene.world_matrices` to place every node; it returns one matrix per entry of
 `scene.nodes`.
 
-The texture of a glTF material is a `Tessel::Image` in
+A glTF material has `base_color_factor`, `metallic`, `roughness`, and `emissive`,
+which includes `KHR_materials_emissive_strength`. `metallic_roughness_texture` and
+`emissive_texture` are set when an image refines those values. The texture of a
+glTF material is a `Tessel::Image` in
 `base_color_texture.image`. `primitive.uvs` already includes the offset, rotation,
 and scale of `KHR_texture_transform`, so you can sample the image with them
 directly. `image` is `nil` for an image that was not loaded and for OBJ materials,
@@ -133,6 +150,45 @@ vertex_buffer, index_buffer = primitive.to_rbgl
 context.bind_vertex_buffer(vertex_buffer)
 context.bind_index_buffer(index_buffer)
 context.draw_elements(primitive.mode, primitive.indices.length)
+~~~
+
+Play an animation in an RBGL window:
+
+~~~ruby
+require "rbgl"
+require "riggle"
+
+scene = Riggle.load("character.glb")
+animation = scene.animations.first
+bounds = scene.bounds
+eye = bounds.center + Riggle::Vec3.new(x: 0, y: 0, z: bounds.radius * 3)
+camera = Larb::Mat4.perspective(Math::PI / 4, 4.0 / 3, bounds.radius * 0.1, bounds.radius * 10) *
+         Larb::Mat4.look_at(eye, bounds.center, Larb::Vec3.up)
+pipeline = RBGL::Engine::Pipeline.create do
+  vertex do |input, uniforms, output|
+    output.position = uniforms.camera * input.position.to_vec4
+    output.normal = input.normal
+  end
+  fragment do |input, _uniforms, output|
+    light = 0.3 + 0.7 * [input.normal.normalize.z, 0].max
+    output.color = Larb::Color.new(light, light, light, 1)
+  end
+end
+
+time = 0
+RBGL::GUI::Window.new(width: 320, height: 240).run do |context, delta_time|
+  time += delta_time
+  scene.apply_pose!(animation.sample(time, loop: true))
+  context.clear(color: Larb::Color.black)
+  context.bind_pipeline(pipeline)
+  context.set_uniform(:camera, camera)
+  scene.world_primitives.each do |primitive|
+    vertex_buffer, index_buffer = primitive.to_rbgl(layout: :position_normal_uv, warnings: false)
+    context.bind_vertex_buffer(vertex_buffer)
+    context.bind_index_buffer(index_buffer)
+    context.draw_elements(primitive.mode, primitive.indices.length)
+  end
+end
 ~~~
 
 Riggle matrices are row-major and Larb matrices are column-major. Convert one
