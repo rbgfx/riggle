@@ -229,6 +229,39 @@ RSpec.describe Riggle do
     end
   end
 
+  it "loads geometry and names the images it cannot decode" do
+    require "tessel"
+    points = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0].pack("e*")
+    jpeg = "\xFF\xD8\xFF\xE0rest".b
+    bytes = points + jpeg
+    pixel = Dir.mktmpdir { |directory| Tessel::Image.new(1, 1, fill: [1, 2, 3, 255]).write(File.join(directory, "a.png")) && File.binread(File.join(directory, "a.png")) }
+    uri = ->(type, data) { "data:#{type};base64,#{[data].pack("m0")}" }
+    document = {
+      "asset" => { "version" => "2.0" },
+      "buffers" => [{ "uri" => uri.call("application/octet-stream", bytes), "byteLength" => bytes.bytesize }],
+      "bufferViews" => [{ "buffer" => 0, "byteLength" => 36 }, { "buffer" => 0, "byteOffset" => 36, "byteLength" => jpeg.bytesize }],
+      "accessors" => [{ "bufferView" => 0, "componentType" => 5126, "count" => 3, "type" => "VEC3" }],
+      "images" => [{ "uri" => "bark.jpg" }, { "bufferView" => 1, "name" => "leaf" }, { "uri" => uri.call("image/webp", "RIFF1234WEBP") }, { "uri" => uri.call("image/png", pixel) }],
+      "textures" => Array.new(4) { |index| { "source" => index } },
+      "materials" => Array.new(4) { |index| { "pbrMetallicRoughness" => { "baseColorTexture" => { "index" => index } } } },
+      "meshes" => [{ "primitives" => [{ "attributes" => { "POSITION" => 0 }, "material" => 0 }] }]
+    }
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "tree.gltf")
+      File.binwrite(File.join(directory, "bark.jpg"), jpeg)
+      File.write(path, JSON.generate(document))
+      scene = nil
+
+      expect { scene = Riggle.load(path) }
+        .to output("Riggle: tree.gltf: skipped images that Tessel cannot decode: bark.jpg (JPEG), leaf (JPEG), image 2 (WebP)\n").to_stderr
+      expect(scene.meshes.first.primitives.first.positions.length).to eq(3)
+      textures = scene.materials.map(&:base_color_texture)
+      expect(textures.map { |texture| texture.image&.[](0, 0) }).to eq([nil, nil, nil, [1, 2, 3, 255]])
+      expect(textures.map(&:path)).to eq([File.join(directory, "bark.jpg"), nil, nil, nil])
+      expect { Riggle.load(path, load_images: false) }.not_to output.to_stderr
+    end
+  end
+
   it "rejects malformed glTF primitives with clear errors" do
     bytes = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0].pack("e*") + [0, 1, 3].pack("C*")
     document = {

@@ -25,6 +25,7 @@
 - Count the `v` texture coordinate of OBJ files from the top of the image, as glTF, RBGL, and Caustics do. Textured OBJ models rendered upside down. Remove any `1 - v` that your code applies to them.
 - Speed up `Mat4#transform`.
 - Add `Scene#bounds` and `Primitive#bounds`, for placing a camera around a model.
+- Load glTF files whose images Tessel cannot decode, such as JPEG. Loading stopped with `Tessel::UnsupportedError`. A warning now names the images, and their textures have no `image`.
 
 ## [0.1.2] - 2026-09-26
 

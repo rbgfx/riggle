@@ -732,6 +732,7 @@ module Riggle
     COMPONENTS = { "SCALAR" => 1, "VEC2" => 2, "VEC3" => 3, "VEC4" => 4, "MAT2" => 4, "MAT3" => 9, "MAT4" => 16 }.freeze
     EXTENSIONS = %w[KHR_mesh_quantization].freeze
     MODES = %i[points lines lines lines triangles triangles triangles].each_with_index.to_h { |mode, index| [index, mode] }.freeze
+    IMAGE_TYPES = { /\A\xFF\xD8\xFF/n => "JPEG", /\ARIFF.{4}WEBP/mn => "WebP", /\A\xABKTX/n => "KTX" }.freeze
     FORMATS = { 5120 => "c", 5121 => "C", 5122 => "s<", 5123 => "S<", 5125 => "L<", 5126 => "e" }.freeze
 
     def load(path, normals: :keep, load_images: true, base_dir: File.dirname(path))
@@ -812,35 +813,32 @@ module Riggle
         end
         values
       end
-      image_refs = json.fetch("images", []).map do |image|
+      skipped = []
+      image_refs = json.fetch("images", []).map.with_index do |image, index|
         uri = image["uri"]
-        path = if uri && !uri.start_with?("data:")
-          resolve_uri(uri, base_dir, "image")
-        end
-        bytes = if load_images && uri&.start_with?("data:")
+        embedded = uri&.start_with?("data:")
+        file = resolve_uri(uri, base_dir, "image") if uri && !embedded
+        view = view_at.call(image.fetch("bufferView")) unless uri
+        next TextureRef.new(path: file, image: nil) unless load_images
+
+        bytes = if embedded
           raise UnsupportedError, "unsupported glTF image URI" unless uri.match?(/\Adata:[^,]*;base64,/)
           uri.split(",", 2).last.unpack1("m0")
-        elsif load_images && path
-          File.binread(path)
-        end
-        if load_images && bytes
-          require "tessel"
-          TextureRef.new(path: path, image: Tessel.decode(bytes))
+        elsif file
+          File.binread(file)
         else
-          TextureRef.new(path: path, image: nil)
+          buffers.fetch(view.fetch("buffer")).byteslice(view.fetch("byteOffset", 0), view.fetch("byteLength"))
+        end
+        require "tessel"
+        begin
+          TextureRef.new(path: file, image: Tessel.decode(bytes))
+        rescue Tessel::UnsupportedError
+          type = IMAGE_TYPES.find { |signature, _name| bytes.b.match?(signature) }&.last || "unknown format"
+          skipped << "#{file ? uri : image["name"] || "image #{index}"} (#{type})"
+          TextureRef.new(path: file, image: nil)
         end
       end
-      image_refs = json.fetch("images", []).each_with_index.map do |image, index|
-        next image_refs[index] if image["uri"]
-        view = view_at.call(image.fetch("bufferView"))
-        raw = buffers.fetch(view.fetch("buffer")).byteslice(view.fetch("byteOffset", 0), view.fetch("byteLength"))
-        image_refs[index].tap do |reference|
-          if load_images
-            require "tessel"
-            reference.image = Tessel.decode(raw)
-          end
-        end
-      end
+      warn "Riggle: #{File.basename(path)}: skipped images that Tessel cannot decode: #{skipped.join(", ")}" if skipped.any?
       textures = json.fetch("textures", []).map { |texture| texture.key?("source") ? reference.call(image_refs, texture["source"], "image") : nil }
       materials = json.fetch("materials", []).map do |material|
         pbr = material["pbrMetallicRoughness"] || {}
