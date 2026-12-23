@@ -23,6 +23,7 @@ Riggle turns common 3D asset files into small Ruby scene objects: meshes, primit
 - Linear blend skinning (LBS) and dual quaternion skinning (DQS).
 - Morph targets with animated weights.
 - Bounding boxes of posed scenes and primitives.
+- glTF cameras in world space.
 - An optional RBGL adapter for vertex and index buffers.
 - Defaults for missing normals, UVs, and colors when adapting to RBGL.
 
@@ -99,6 +100,22 @@ field_of_view = Math::PI / 4
 distance = bounds.radius / Math.sin(field_of_view / 2)
 target = bounds.center.to_a
 ~~~
+
+`scene.cameras` holds the glTF cameras in world space, in the current pose. Each has
+a `position`, a `target` one step ahead, and an `up` direction. Larb accepts them
+directly:
+
+~~~ruby
+require "larb"
+
+camera = Riggle.load("room.glb").cameras.first
+view = Larb::Mat4.look_at(camera.position, camera.target, camera.up)
+projection = Larb::Mat4.perspective(camera.fov, camera.aspect || 16.0 / 9, camera.near, camera.far || 1000)
+~~~
+
+`camera.type` is `:perspective` or `:orthographic`. `fov` is the vertical angle of a
+perspective camera in radians. An orthographic camera has a `width` and a `height`
+instead. `aspect` and `far` are `nil` when the file leaves them open.
 
 `primitive.mode` is `:triangles`, `:lines`, or `:points`, and says how to read
 `primitive.indices`. glTF files can mix them. OBJ files hold only `:triangles`.

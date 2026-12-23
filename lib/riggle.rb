@@ -160,7 +160,14 @@ module Riggle
     end
   end
   Mesh = Struct.new(:name, :primitives, :weights, keyword_init: true)
-  Node = Struct.new(:name, :children, :mesh, :translation, :rotation, :scale, :matrix, :skin, :weights, keyword_init: true)
+  Node = Struct.new(:name, :children, :mesh, :translation, :rotation, :scale, :matrix, :skin, :weights, :camera, keyword_init: true)
+  # Looks along the negative Z axis of its matrix. Orthographic cameras have a width and height
+  # instead of a fov, which is the vertical angle in radians.
+  Camera = Struct.new(:name, :type, :fov, :width, :height, :aspect, :near, :far, :matrix, keyword_init: true) do
+    def position = matrix.transform(Vec3.new(x: 0, y: 0, z: 0))
+    def target = matrix.transform(Vec3.new(x: 0, y: 0, z: -1))
+    def up = (matrix.transform(Vec3.new(x: 0, y: 1, z: 0)) - position).normalize
+  end
   SubScene = Struct.new(:name, :nodes, keyword_init: true)
   Skin = Struct.new(:joints, :inverse_bind_matrices, :skeleton, keyword_init: true)
 
@@ -521,15 +528,17 @@ module Riggle
       return enum_for(:each_mesh, sub_scene) unless block_given?
 
       @meshes.each { |mesh| yield mesh, Mat4.identity, nil } if @nodes.empty?
-      matrices = world_matrices
-      pending = (sub_scene ? sub_scene.nodes : @nodes.each_index.to_a - @nodes.flat_map { |node| node.children.to_a }).reverse
-      until pending.empty?
-        index = pending.pop
-        node = @nodes[index]
-        yield node.mesh, node.skin ? Mat4.identity : matrices[index], node if node.mesh
-        pending.concat(node.children.to_a.reverse)
-      end
+      each_node(sub_scene) { |node, matrix| yield node.mesh, node.skin ? Mat4.identity : matrix, node if node.mesh }
       self
+    end
+
+    # Returns the cameras of a scene where their nodes are placed in the current pose.
+    def cameras(sub_scene = default_scene)
+      placed = []
+      each_node(sub_scene) do |node, matrix|
+        placed << node.camera.dup.tap { |camera| camera.matrix = matrix } if node.camera
+      end
+      placed
     end
 
     def bounds(sub_scene = default_scene)
@@ -605,6 +614,16 @@ module Riggle
     end
 
     private
+
+    def each_node(sub_scene)
+      matrices = world_matrices
+      pending = (sub_scene ? sub_scene.nodes : @nodes.each_index.to_a - @nodes.flat_map { |node| node.children.to_a }).reverse
+      until pending.empty?
+        index = pending.pop
+        yield @nodes[index], matrices[index]
+        pending.concat(@nodes[index].children.to_a.reverse)
+      end
+    end
 
     def mirrored?(matrix)
       x, y, z = Array.new(3) { |column| Vec3.new(x: matrix[0, column], y: matrix[1, column], z: matrix[2, column]) }
@@ -969,6 +988,7 @@ module Riggle
       end
       raise ArgumentError, "invalid glTF node hierarchy: cycle" unless visited == node_definitions.length
 
+      cameras = json.fetch("cameras", []).map { |definition| camera(definition) }
       nodes = node_definitions.map do |node|
         children = node["children"] || []
         reference.call(skin_definitions, node["skin"], "skin") if node.key?("skin")
@@ -977,7 +997,7 @@ module Riggle
         scale = node["scale"] || [1, 1, 1]
         matrix = node["matrix"]&.each_slice(4)&.to_a
         mesh = reference.call(meshes, node["mesh"], "mesh") if node.key?("mesh")
-        Node.new(name: node["name"], children: children, mesh: mesh, weights: (node["weights"] || mesh&.weights)&.dup, translation: Vec3.new(x: translation[0], y: translation[1], z: translation[2]), rotation: Quat.new(x: rotation[0], y: rotation[1], z: rotation[2], w: rotation[3]), scale: Vec3.new(x: scale[0], y: scale[1], z: scale[2]), matrix: matrix && Mat4.new(matrix.transpose.flatten), skin: node["skin"])
+        Node.new(name: node["name"], children: children, mesh: mesh, weights: (node["weights"] || mesh&.weights)&.dup, translation: Vec3.new(x: translation[0], y: translation[1], z: translation[2]), rotation: Quat.new(x: rotation[0], y: rotation[1], z: rotation[2], w: rotation[3]), scale: Vec3.new(x: scale[0], y: scale[1], z: scale[2]), matrix: matrix && Mat4.new(matrix.transpose.flatten), skin: node["skin"], camera: node.key?("camera") ? reference.call(cameras, node["camera"], "camera") : nil)
       end
       skins = skin_definitions.map do |skin|
         joints = skin.fetch("joints")
@@ -1013,6 +1033,17 @@ module Riggle
       default_scene = json.key?("scene") ? reference.call(scenes, json["scene"], "scene") : scenes.first
       Scene.new(meshes: meshes, nodes: nodes, materials: materials, animations: animations, skins: skins, scenes: scenes, default_scene: default_scene)
     end
+
+    def camera(definition)
+      type = definition["type"]
+      raise ArgumentError, "invalid glTF camera type: #{type.inspect}" unless %w[perspective orthographic].include?(type)
+
+      lens = definition.fetch(type)
+      width, height = lens.values_at("xmag", "ymag").map { |half| half && half * 2 }
+      Camera.new(name: definition["name"], type: type.to_sym, fov: lens["yfov"], width: width, height: height,
+                 aspect: lens["aspectRatio"], near: lens["znear"], far: lens["zfar"], matrix: Mat4.identity)
+    end
+    private_class_method :camera
 
     # Turns counterclockwise, as the extension text and the Khronos sample renderer
     # do. The matrix printed in the extension turns the other way.

@@ -809,6 +809,40 @@ RSpec.describe Riggle do
     expect(Riggle::Scene.new(meshes: [Riggle::Mesh.new(primitives: [parts[1]])]).world_primitives).to eq([parts[1]])
   end
 
+  it "places glTF cameras with their nodes" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "cameras.gltf")
+      document = {
+        "asset" => { "version" => "2.0" },
+        "cameras" => [{ "name" => "main", "type" => "perspective", "perspective" => { "yfov" => 0.8, "aspectRatio" => 1.5, "znear" => 0.1 } },
+                      { "type" => "orthographic", "orthographic" => { "xmag" => 4, "ymag" => 3, "znear" => 1, "zfar" => 9 } }],
+        "nodes" => [{ "translation" => [1, 2, 3], "scale" => [2, 2, 2], "children" => [1] },
+                    { "camera" => 0, "translation" => [0, 0, 1], "rotation" => [0, Math.sqrt(0.5), 0, Math.sqrt(0.5)] },
+                    { "camera" => 1 }],
+        "scenes" => [{ "nodes" => [0] }, { "nodes" => [2, 0] }]
+      }
+      File.write(path, JSON.generate(document))
+      scene = Riggle.load(path)
+      main, *others = scene.cameras
+
+      expect(others).to be_empty
+      expect(main.to_h.slice(:name, :type, :fov, :aspect, :near, :far)).to eq(name: "main", type: :perspective, fov: 0.8, aspect: 1.5, near: 0.1, far: nil)
+      expect(main.position.to_a).to eq([1, 2, 5])
+      expect((main.target - main.position).normalize.to_a.map { |value| value.round(9) }).to eq([-1, 0, 0])
+      expect(main.up.to_a.map { |value| value.round(9) }).to eq([0, 1, 0])
+
+      flat = scene.cameras(scene.scenes.last).first
+      expect([flat.type, flat.fov, flat.width, flat.height, flat.far]).to eq([:orthographic, nil, 8, 6, 9])
+
+      scene.apply_pose!(0 => { translation: [0, 0, 0] })
+      expect(scene.cameras.first.position.to_a).to eq([0, 0, 2])
+
+      document["nodes"][2]["camera"] = 2
+      File.write(path, JSON.generate(document))
+      expect { Riggle.load(path) }.to raise_error(ArgumentError, /glTF camera index/)
+    end
+  end
+
   it "reads the metal, roughness, and emission of glTF materials" do
     Dir.mktmpdir do |directory|
       path = File.join(directory, "materials.gltf")
