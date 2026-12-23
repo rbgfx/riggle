@@ -5,6 +5,8 @@
 - Fix world matrices of nodes whose contents equal those of an earlier node.
 - Use linear blend skinning for mirrored joints, which dual quaternions cannot represent.
 - Loop every animation channel over the animation duration, so shorter channels stay in sync.
+- Generate one normal per face with `normals: :flat`, which previously averaged them.
+- Smooth generated OBJ normals across UV, normal, and material seams, including with `normals: :force_smooth`.
 
 ## [0.1.2] - 2026-09-26
 

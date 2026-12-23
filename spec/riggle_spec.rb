@@ -264,6 +264,57 @@ RSpec.describe Riggle do
     expect(primitive.normals.map(&:to_a)).to eq([[0.0, 0.0, 1.0]] * 4)
   end
 
+  it "gives every face its own normal in flat mode" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "corner.obj")
+      File.write(path, <<~OBJ)
+        v 0 0 0
+        v 1 0 0
+        v 1 1 0
+        v 0 1 0
+        v 0 0 1
+        vt 0 0
+        vt 1 1
+        f 1/1 2/2 3/1 4/2
+        f 1/1 5/2 2/1
+      OBJ
+      [true, false].each do |triangulate|
+        primitive = Riggle.load(path, normals: :flat, triangulate: triangulate).meshes.first.primitives.first
+        quad = triangulate ? 6 : 4
+        expect(primitive.normals.map(&:to_a)).to eq([[0.0, 0.0, 1.0]] * quad + [[0.0, 1.0, 0.0]] * 3)
+        expect(primitive.indices).to eq((0...quad + 3).to_a)
+        expect(primitive.positions.last(3).map(&:to_a)).to eq([[0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]])
+        expect(primitive.uvs.last(3).map(&:to_a)).to eq([[0.0, 0.0], [1.0, 1.0], [0.0, 0.0]])
+      end
+    end
+  end
+
+  it "smooths normals across UV, normal, and material seams" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "seam.obj")
+      File.write(path, <<~OBJ)
+        v 0 0 0
+        v 1 0 0
+        v 0 1 0
+        v 0 0 1
+        vt 0 0
+        vt 1 1
+        vn 0 0 1
+        vn 0 1 0
+        f 1/1/1 2/1/1 3/1/1
+        usemtl other
+        f 1/2/2 4/2/2 2/2/2
+      OBJ
+      faces = Riggle.load(path, normals: :force_smooth).meshes.first.primitives
+      corner = Riggle::Vec3.new(x: 0, y: 1, z: 1).normalize.to_a
+      expect(faces.map { |primitive| primitive.normals.first.to_a }).to eq([corner, corner])
+      expect(faces.first.normals.last.to_a).to eq([0.0, 0.0, 1.0])
+
+      File.write(path, File.read(path).gsub(%r{^(f.*)$}) { |line| line.gsub(%r{/\d(?=\s|$)}, "") })
+      expect(Riggle.load(path, normals: :smooth).meshes.first.primitives.map { |primitive| primitive.normals.first.to_a }).to eq([corner, corner])
+    end
+  end
+
   it "applies sampled translations and loops at the animation duration" do
     node = Riggle::Node.new(children: [], translation: Riggle::Vec3.new(x: 0, y: 0, z: 0), rotation: Riggle::Quat.new(x: 0, y: 0, z: 0, w: 1), scale: Riggle::Vec3.new(x: 1, y: 1, z: 1))
     scene = Riggle::Scene.new(nodes: [node])

@@ -468,7 +468,7 @@ module Riggle
       positions = []
       uvs = []
       normal_values = []
-      groups = Hash.new { |hash, key| hash[key] = { vertices: {}, positions: [], uvs: [], normals: [], indices: [] } }
+      groups = Hash.new { |hash, key| hash[key] = { vertices: {}, positions: [], uvs: [], normals: [], indices: [], faces: [] } }
       material_name = "default"
       materials = {}
       lines.each do |line|
@@ -491,9 +491,9 @@ module Riggle
           else
             [face]
           end
+          group = groups[material_name]
           triangles.each do |triangle|
-            triangle.each do |key|
-              group = groups[material_name]
+            group[:faces] << triangle.map do |key|
               index = group[:vertices][key]
               unless index
                 index = group[:vertices].length
@@ -503,14 +503,16 @@ module Riggle
                 group[:normals] << (key[2] && normal_values[key[2]])
               end
               group[:indices] << index
+              index
             end
           end
         end
       end
+      smooth = smooth_normals(groups.values) if %i[smooth force_smooth].include?(normals)
       primitives = groups.map do |name, group|
         primitive = Primitive.new(positions: group[:positions], uvs: group[:uvs].compact.empty? ? nil : group[:uvs], normals: group[:normals].compact.empty? ? nil : group[:normals], indices: group[:indices], material: materials[name] || Material.new(name: name, base_color_factor: [1, 1, 1, 1]))
-        primitive.normals = generate_normals(primitive) if normals == :flat || (normals == :smooth && primitive.normals.nil?) || normals == :force_smooth
-        primitive
+        primitive.normals = group[:vertices].keys.map { |key| smooth[key[0]] } if (normals == :smooth && primitive.normals.nil?) || normals == :force_smooth
+        normals == :flat ? flat_shaded(primitive, group[:faces]) : primitive
       end
       Scene.new(meshes: [Mesh.new(name: File.basename(path), primitives: primitives)], materials: materials.values)
     end
@@ -532,15 +534,33 @@ module Riggle
     end
     private_class_method :parse_vertex
 
-    def generate_normals(primitive)
-      normals = Array.new(primitive.positions.length) { Vec3.new(x: 0, y: 0, z: 0) }
-      primitive.indices.each_slice(3) do |a, b, c|
-        normal = (primitive.positions[b] - primitive.positions[a]).cross(primitive.positions[c] - primitive.positions[a])
-        [a, b, c].each { |index| normals[index] = normals[index] + normal }
+    def smooth_normals(groups)
+      normals = Hash.new { |hash, key| hash[key] = Vec3.new(x: 0, y: 0, z: 0) }
+      groups.each do |group|
+        corners = group[:vertices].keys
+        group[:faces].each do |face|
+          normal = face_normal(group[:positions].values_at(*face))
+          face.each { |index| normals[corners[index][0]] += normal }
+        end
       end
-      normals.map(&:normalize)
+      normals.transform_values(&:normalize)
     end
-    private_class_method :generate_normals
+    private_class_method :smooth_normals
+
+    def flat_shaded(primitive, faces)
+      primitive.normals = faces.flat_map { |face| [face_normal(primitive.positions.values_at(*face)).normalize] * face.length }
+      primitive.positions = primitive.indices.map { |index| primitive.positions[index] }
+      primitive.uvs = primitive.indices.map { |index| primitive.uvs[index] } if primitive.uvs
+      primitive.indices = (0...primitive.indices.length).to_a
+      primitive
+    end
+    private_class_method :flat_shaded
+
+    def face_normal(points)
+      first = points[0]
+      points.drop(1).each_cons(2).map { |second, third| (second - first).cross(third - first) }.reduce(:+)
+    end
+    private_class_method :face_normal
   end
 
   module MTL
