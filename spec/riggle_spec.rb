@@ -342,6 +342,46 @@ RSpec.describe Riggle do
     expect(scene.animations.first.sample(0.5)[0][:translation]).to eq([1.0, 0.0, 0.0])
   end
 
+  it "morphs primitives with animated glTF weights" do
+    floats = [0.0, 0.0, 0.0] + [0.0, 0.0, 1.0] + [2.0, 0.0, 0.0] + [0.0, 1.0, -1.0] + [0.0, 4.0, 0.0] + [0.0, 1.0] + [0.0, 0.5, 1.0, 0.5]
+    bytes = floats.pack("e*")
+    vector = { "bufferView" => 0, "componentType" => 5126, "count" => 1, "type" => "VEC3" }
+    document = {
+      "asset" => { "version" => "2.0" },
+      "buffers" => [{ "uri" => "data:application/octet-stream;base64,#{[bytes].pack('m0')}", "byteLength" => bytes.bytesize }],
+      "bufferViews" => [{ "buffer" => 0, "byteLength" => bytes.bytesize }],
+      "accessors" => Array.new(5) { |index| vector.merge("byteOffset" => index * 12) } + [
+        { "bufferView" => 0, "byteOffset" => 60, "componentType" => 5126, "count" => 2, "type" => "SCALAR" },
+        { "bufferView" => 0, "byteOffset" => 68, "componentType" => 5126, "count" => 4, "type" => "SCALAR" }
+      ],
+      "meshes" => [{ "primitives" => [{ "attributes" => { "POSITION" => 0, "NORMAL" => 1 }, "targets" => [{ "POSITION" => 2, "NORMAL" => 3 }, { "POSITION" => 4 }] }] }],
+      "nodes" => [{ "mesh" => 0 }],
+      "animations" => [{ "samplers" => [{ "input" => 5, "output" => 6 }],
+                         "channels" => [{ "sampler" => 0, "target" => { "node" => 0, "path" => "weights" } }, { "sampler" => 0, "target" => { "path" => "pointer" } }] }]
+    }
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "morph.gltf")
+      File.write(path, JSON.generate(document))
+      scene = Riggle.load(path)
+      node = scene.nodes.first
+      primitive = node.mesh.primitives.first
+      expect(primitive.morph(node.weights).positions.first.to_a).to eq([0.0, 0.0, 0.0])
+
+      pose = scene.animations.first.sample(1.0)
+      expect(scene.animations.first.sample(0.5)).to eq(0 => { weights: [0.5, 0.5] })
+      morphed = primitive.morph(scene.apply_pose!(pose).nodes.first.weights)
+      expect(morphed.positions.first.to_a).to eq([2.0, 2.0, 0.0])
+      expect(morphed.normals.first.to_a).to eq([0.0, 1.0, 0.0])
+      expect(primitive.positions.first.to_a).to eq([0.0, 0.0, 0.0])
+      expect(node.mesh.weights).to eq([0.0, 0.0])
+      expect { primitive.morph([1.0]) }.to raise_error(ArgumentError, /morph weights/)
+
+      document["accessors"][6]["count"] = 3
+      File.write(path, JSON.generate(document))
+      expect { Riggle.load(path) }.to raise_error(ArgumentError, /animation output count/)
+    end
+  end
+
   it "triangulates a quad without a degenerate triangle and keeps omitted UVs empty" do
     path = File.join(Dir.tmpdir, "riggle-quad.obj")
     File.write(path, <<~OBJ)

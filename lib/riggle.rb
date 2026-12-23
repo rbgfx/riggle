@@ -104,14 +104,32 @@ module Riggle
 
   Material = Struct.new(:name, :base_color_factor, :base_color_texture, :emissive, :alpha_mode, keyword_init: true)
   TextureRef = Struct.new(:path, :image, keyword_init: true)
-  Primitive = Struct.new(:positions, :normals, :uvs, :colors, :indices, :material, :joints, :weights, keyword_init: true) do
+  MorphTarget = Struct.new(:positions, :normals, keyword_init: true)
+  Primitive = Struct.new(:positions, :normals, :uvs, :colors, :indices, :material, :joints, :weights, :targets, keyword_init: true) do
+    def morph(weights)
+      return self unless targets && weights
+      raise ArgumentError, "morph weights do not match targets" unless weights.length == targets.length
+
+      dup.tap do |morphed|
+        morphed.positions = blend_targets(positions, targets.map(&:positions), weights)
+        morphed.normals = blend_targets(normals, targets.map(&:normals), weights).map(&:normalize) if normals
+      end
+    end
+
     def to_rbgl(**options)
       require_relative "riggle/rbgl"
       Riggle::RBGL.to_rbgl(self, **options)
     end
+
+    private
+
+    def blend_targets(values, offsets, weights)
+      active = offsets.zip(weights).reject { |offset, weight| offset.nil? || weight.zero? }
+      values.each_with_index.map { |value, index| active.reduce(value) { |sum, (offset, weight)| sum + offset[index] * weight } }
+    end
   end
-  Mesh = Struct.new(:name, :primitives, keyword_init: true)
-  Node = Struct.new(:name, :children, :mesh, :translation, :rotation, :scale, :matrix, :skin, keyword_init: true)
+  Mesh = Struct.new(:name, :primitives, :weights, keyword_init: true)
+  Node = Struct.new(:name, :children, :mesh, :translation, :rotation, :scale, :matrix, :skin, :weights, keyword_init: true)
   Skin = Struct.new(:joints, :inverse_bind_matrices, :skeleton, keyword_init: true)
 
   class Channel
@@ -452,6 +470,7 @@ module Riggle
           node[key] = case key.to_sym
           when :translation, :scale then Vec3.new(x: value[0], y: value[1], z: value[2])
           when :rotation then Quat.new(x: value[0], y: value[1], z: value[2], w: value[3]).normalize
+          when :weights then value.dup
           else raise ArgumentError, "unsupported animation path: #{key}"
           end
         end
@@ -719,35 +738,37 @@ module Riggle
           raise ArgumentError, "glTF primitive has no POSITION attribute" unless attributes["POSITION"]
 
           vertex_count = reference.call(accessors, attributes["POSITION"], "accessor")["count"]
-          attribute = lambda do |name, *types|
-            next unless attributes[name]
+          attribute = lambda do |name, *types, from: attributes|
+            next unless from[name]
 
-            definition = reference.call(accessors, attributes[name], "accessor")
+            definition = reference.call(accessors, from[name], "accessor")
             raise ArgumentError, "invalid glTF #{name} accessor type: #{definition["type"]}" unless types.include?(definition["type"])
             raise ArgumentError, "glTF #{name} count does not match POSITION" unless definition["count"] == vertex_count
 
-            access.call(attributes[name])
+            access.call(from[name])
           end
-          position_values = attribute.call("POSITION", "VEC3")
+          vectors = ->(name, from) { attribute.call(name, "VEC3", from: from)&.map { |v| Vec3.new(x: v[0], y: v[1], z: v[2]) } }
+          positions = vectors.call("POSITION", attributes)
           influences = lambda do |name|
             sets = attributes.keys.grep(/\A#{name}_\d+\z/).sort_by { |key| key[/\d+/].to_i }.map { |key| attribute.call(key, "VEC4") }
             sets.length < 2 ? sets.first : sets.transpose.map { |values| values.flatten(1) }
           end
           colors = attribute.call("COLOR_0", "VEC3", "VEC4")&.map { |value| Color.new(r: value[0], g: value[1], b: value[2], a: value.fetch(3, 1.0)) }
-          indices = primitive["indices"] ? access.call(primitive["indices"]) : (0...position_values.length).to_a
-          raise ArgumentError, "glTF vertex index is out of range" unless indices.all? { |index| index.is_a?(Integer) && index < position_values.length }
+          indices = primitive["indices"] ? access.call(primitive["indices"]) : (0...positions.length).to_a
+          raise ArgumentError, "glTF vertex index is out of range" unless indices.all? { |index| index.is_a?(Integer) && index < positions.length }
           Primitive.new(
-            positions: position_values.map { |v| Vec3.new(x: v[0], y: v[1], z: v[2]) },
-            normals: attribute.call("NORMAL", "VEC3")&.map { |v| Vec3.new(x: v[0], y: v[1], z: v[2]) },
+            positions: positions,
+            normals: vectors.call("NORMAL", attributes),
             uvs: attribute.call("TEXCOORD_0", "VEC2")&.map { |v| Vec2.new(x: v[0], y: v[1]) },
             colors: colors,
             joints: influences.call("JOINTS"),
             weights: influences.call("WEIGHTS"),
             indices: indices,
+            targets: primitive["targets"]&.map { |target| MorphTarget.new(positions: vectors.call("POSITION", target), normals: vectors.call("NORMAL", target)) },
             material: primitive.key?("material") ? reference.call(materials, primitive["material"], "material") : nil
           )
         end
-        Mesh.new(name: mesh["name"], primitives: primitives)
+        Mesh.new(name: mesh["name"], primitives: primitives, weights: mesh["weights"] || primitives.first&.targets&.map { 0.0 })
       end
       node_definitions = json.fetch("nodes", [])
       skin_definitions = json.fetch("skins", [])
@@ -777,7 +798,8 @@ module Riggle
         rotation = node["rotation"] || [0, 0, 0, 1]
         scale = node["scale"] || [1, 1, 1]
         matrix = node["matrix"]&.each_slice(4)&.to_a
-        Node.new(name: node["name"], children: children, mesh: node.key?("mesh") ? reference.call(meshes, node["mesh"], "mesh") : nil, translation: Vec3.new(x: translation[0], y: translation[1], z: translation[2]), rotation: Quat.new(x: rotation[0], y: rotation[1], z: rotation[2], w: rotation[3]), scale: Vec3.new(x: scale[0], y: scale[1], z: scale[2]), matrix: matrix && Mat4.new(matrix.transpose.flatten), skin: node["skin"])
+        mesh = reference.call(meshes, node["mesh"], "mesh") if node.key?("mesh")
+        Node.new(name: node["name"], children: children, mesh: mesh, weights: (node["weights"] || mesh&.weights)&.dup, translation: Vec3.new(x: translation[0], y: translation[1], z: translation[2]), rotation: Quat.new(x: rotation[0], y: rotation[1], z: rotation[2], w: rotation[3]), scale: Vec3.new(x: scale[0], y: scale[1], z: scale[2]), matrix: matrix && Mat4.new(matrix.transpose.flatten), skin: node["skin"])
       end
       skins = skin_definitions.map do |skin|
         joints = skin.fetch("joints")
@@ -790,11 +812,20 @@ module Riggle
       end
       animations = json.fetch("animations", []).map do |animation|
         samplers = animation.fetch("samplers")
-        channels = animation.fetch("channels").map do |channel|
+        channels = animation.fetch("channels").filter_map do |channel|
           sampler = reference.call(samplers, channel.fetch("sampler"), "animation sampler")
           target = channel.fetch("target")
+          next unless target.key?("node")
+
           reference.call(nodes, target.fetch("node"), "node")
-          Channel.new(node_index: target.fetch("node"), path: target.fetch("path"), times: access.call(sampler.fetch("input")), values: access.call(sampler.fetch("output")), interpolation: sampler.fetch("interpolation", "LINEAR"))
+          interpolation = sampler.fetch("interpolation", "LINEAR")
+          times = access.call(sampler.fetch("input"))
+          values = access.call(sampler.fetch("output"))
+          count = times.length * (interpolation == "CUBICSPLINE" ? 3 : 1)
+          values = values.each_slice([values.length / count, 1].max).to_a if target["path"] == "weights" && count.positive?
+          raise ArgumentError, "glTF animation output count does not match its input" unless values.length == count
+
+          Channel.new(node_index: target.fetch("node"), path: target.fetch("path"), times: times, values: values, interpolation: interpolation)
         end
         Animation.new(name: animation["name"], channels: channels)
       end

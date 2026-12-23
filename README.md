@@ -21,6 +21,7 @@ Riggle turns common 3D asset files into small Ruby scene objects: meshes, primit
 - glTF JSON and GLB loading, including data URI buffers and accessors.
 - Node transforms, materials, animation channels, and scene traversal.
 - Linear blend skinning (LBS) and dual quaternion skinning (DQS).
+- Morph targets with animated weights.
 - An optional RBGL adapter for vertex and index buffers.
 - Defaults for missing normals, UVs, and colors when adapting to RBGL.
 
@@ -58,6 +59,21 @@ require "riggle"
 scene = Riggle.load("model.obj", normals: :smooth)
 primitive = scene.meshes.first.primitives.first
 puts primitive.positions.length
+~~~
+
+Pose a glTF model, then morph and skin each primitive of a node:
+
+~~~ruby
+scene = Riggle.load("character.glb")
+scene.apply_pose!(scene.animations.first.sample(1.25, loop: true))
+
+node = scene.nodes.find(&:mesh)
+skin = scene.skins[node.skin] if node.skin
+node.mesh.primitives.each do |primitive|
+  morphed = primitive.morph(node.weights)
+  positions = Riggle::Skinning.apply(morphed, skin, scene)
+  normals = Riggle::Skinning.apply_normals(morphed, skin, scene)
+end
 ~~~
 
 When RBGL is available, convert a primitive with:

@@ -13,6 +13,8 @@
 - Load glTF files with missing images when `load_images: false`, and textures without a source.
 - Reject glTF primitives with out-of-range indices or mismatched attributes with clear errors.
 - Read all glTF `JOINTS_n` and `WEIGHTS_n` sets instead of only the first four influences.
+- Add morph targets: `Primitive#targets`, `Primitive#morph`, node weights, and `weights` animation channels, which previously failed when sampled.
+- Ignore glTF animation channels without a target node and reject samplers whose input and output counts differ.
 
 ## [0.1.2] - 2026-09-26
 
