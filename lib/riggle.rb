@@ -730,7 +730,7 @@ module Riggle
     module_function
 
     COMPONENTS = { "SCALAR" => 1, "VEC2" => 2, "VEC3" => 3, "VEC4" => 4, "MAT2" => 4, "MAT3" => 9, "MAT4" => 16 }.freeze
-    EXTENSIONS = %w[KHR_mesh_quantization].freeze
+    EXTENSIONS = %w[KHR_mesh_quantization KHR_texture_transform].freeze
     MODES = %i[points lines lines lines triangles triangles triangles].each_with_index.to_h { |mode, index| [index, mode] }.freeze
     IMAGE_TYPES = { /\A\xFF\xD8\xFF/n => "JPEG", /\ARIFF.{4}WEBP/mn => "WebP", /\A\xABKTX/n => "KTX" }.freeze
     FORMATS = { 5120 => "c", 5121 => "C", 5122 => "s<", 5123 => "S<", 5125 => "L<", 5126 => "e" }.freeze
@@ -869,20 +869,24 @@ module Riggle
             sets.length < 2 ? sets.first : sets.transpose.map { |values| values.flatten(1) }
           end
           colors = attribute.call("COLOR_0", "VEC3", "VEC4")&.map { |value| Color.new(r: value[0], g: value[1], b: value[2], a: value.fetch(3, 1.0)) }
+          material = reference.call(materials, primitive["material"], "material") if primitive.key?("material")
+          mapping = material && json.dig("materials", primitive["material"], "pbrMetallicRoughness", "baseColorTexture") || {}
+          transform = mapping.dig("extensions", "KHR_texture_transform") || {}
+          uvs = attribute.call("TEXCOORD_#{transform["texCoord"] || mapping["texCoord"] || 0}", "VEC2")
           indices = primitive["indices"] ? access.call(primitive["indices"]) : (0...positions.length).to_a
           raise ArgumentError, "glTF vertex index is out of range" unless indices.all? { |index| index.is_a?(Integer) && index < positions.length }
           indices = expand(indices, mode)
           Primitive.new(
             positions: positions,
             normals: vectors.call("NORMAL", attributes),
-            uvs: attribute.call("TEXCOORD_0", "VEC2")&.map { |v| Vec2.new(x: v[0], y: v[1]) },
+            uvs: uvs && transform_uvs(uvs, transform),
             colors: colors,
             joints: influences.call("JOINTS"),
             weights: influences.call("WEIGHTS"),
             indices: indices,
             mode: topology,
             targets: primitive["targets"]&.map { |target| MorphTarget.new(positions: vectors.call("POSITION", target), normals: vectors.call("NORMAL", target)) },
-            material: primitive.key?("material") ? reference.call(materials, primitive["material"], "material") : nil
+            material: material
           )
         end
         shade(primitives, normals)
@@ -953,6 +957,22 @@ module Riggle
       default_scene = json.key?("scene") ? reference.call(scenes, json["scene"], "scene") : scenes.first
       Scene.new(meshes: meshes, nodes: nodes, materials: materials, animations: animations, skins: skins, scenes: scenes, default_scene: default_scene)
     end
+
+    # Turns counterclockwise, as the extension text and the Khronos sample renderer
+    # do. The matrix printed in the extension turns the other way.
+    def transform_uvs(uvs, transform)
+      return uvs.map { |u, v| Vec2.new(x: u, y: v) } unless transform.key?("offset") || transform.key?("rotation") || transform.key?("scale")
+
+      offset_u, offset_v = transform["offset"] || [0.0, 0.0]
+      scale_u, scale_v = transform["scale"] || [1.0, 1.0]
+      sine, cosine = Math.sin(transform["rotation"] || 0.0), Math.cos(transform["rotation"] || 0.0)
+      uvs.map do |u, v|
+        u *= scale_u
+        v *= scale_v
+        Vec2.new(x: offset_u + cosine * u + sine * v, y: offset_v - sine * u + cosine * v)
+      end
+    end
+    private_class_method :transform_uvs
 
     def document(path)
       bytes = File.binread(path)

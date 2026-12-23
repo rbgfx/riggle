@@ -373,6 +373,35 @@ RSpec.describe Riggle do
     end
   end
 
+  it "applies the UV set and the texture transform of the base color texture" do
+    points = [[0, 0, 0], [1, 0, 0], [0, 1, 0]].flatten.pack("e*")
+    first = [0.0, 0.0, 1.0, 0.0, 0.0, 1.0].pack("e*")
+    second = [0.5, 0.5, 0.5, 0.5, 0.5, 0.5].pack("e*")
+    bytes = points + first + second
+    document = {
+      "asset" => { "version" => "2.0" }, "extensionsRequired" => ["KHR_texture_transform"],
+      "buffers" => [{ "uri" => "data:application/octet-stream;base64,#{[bytes].pack("m0")}", "byteLength" => bytes.bytesize }],
+      "bufferViews" => [[0, 36], [36, 24], [60, 24]].map { |offset, length| { "buffer" => 0, "byteOffset" => offset, "byteLength" => length } },
+      "accessors" => %w[VEC3 VEC2 VEC2].each_with_index.map { |type, index| { "bufferView" => index, "componentType" => 5126, "count" => 3, "type" => type } },
+      "textures" => [{}],
+      "meshes" => [{ "primitives" => [{ "attributes" => { "POSITION" => 0, "TEXCOORD_0" => 1, "TEXCOORD_1" => 2 }, "material" => 0 }] }]
+    }
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "atlas.gltf")
+      uvs = lambda do |mapping|
+        File.write(path, JSON.generate(document.merge("materials" => [{ "pbrMetallicRoughness" => { "baseColorTexture" => { "index" => 0, **mapping } } }])))
+        Riggle.load(path).meshes.first.primitives.first.uvs.map { |uv| uv.to_a.map { |value| value.round(6) } }
+      end
+      transform = ->(values) { { "extensions" => { "KHR_texture_transform" => values } } }
+
+      expect(uvs.call({})).to eq([[0, 0], [1, 0], [0, 1]])
+      expect(uvs.call("texCoord" => 1)).to eq([[0.5, 0.5]] * 3)
+      expect(uvs.call({ "texCoord" => 1 }.merge(transform.call("texCoord" => 0)))).to eq([[0, 0], [1, 0], [0, 1]])
+      expect(uvs.call(transform.call("offset" => [0.25, 0.5], "scale" => [2, 4]))).to eq([[0.25, 0.5], [2.25, 0.5], [0.25, 4.5]])
+      expect(uvs.call(transform.call("offset" => [0, 1], "rotation" => Math::PI / 2, "scale" => [0.5, 0.25]))).to eq([[0, 1], [0, 0.5], [0.25, 1]])
+    end
+  end
+
   it "generates missing glTF normals" do
     points = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 0], [0, 0, 1], [1, 0, 0]]
     bytes = points.flatten.pack("e*") + [0, 1, 2, 0, 2, 1].pack("C*")

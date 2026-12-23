@@ -119,10 +119,12 @@ end
 Use `scene.world_matrices` to place every node; it returns one matrix per entry of
 `scene.nodes`.
 
-The texture of a material is a `Tessel::Image` in `base_color_texture.image`. It
-is `nil` for an image that was not loaded, and `path` still names an external
-file. To see the texture of a model with JPEG images, convert the images to PNG
-and change their `uri` in the glTF file.
+The texture of a glTF material is a `Tessel::Image` in
+`base_color_texture.image`. `primitive.uvs` already includes the offset, rotation,
+and scale of `KHR_texture_transform`, so you can sample the image with them
+directly. `image` is `nil` for an image that was not loaded and for OBJ materials,
+and `path` still names an external file. To see the texture of a model with JPEG
+images, convert the images to PNG and change their `uri` in the glTF file.
 
 When RBGL is available, convert a primitive with:
 
