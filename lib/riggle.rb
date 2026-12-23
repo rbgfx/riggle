@@ -287,6 +287,9 @@ module Riggle
       lengths = basis.map { |axis| Math.sqrt(axis.sum { |value| value * value }) }
       return false unless lengths.all? { |length| (length - 1.0).abs < 1e-5 }
 
+      x, y, z = basis.map { |axis| Vec3.new(x: axis[0], y: axis[1], z: axis[2]) }
+      return false if x.cross(y).dot(z).negative?
+
       dot = ->(first, second) { first.zip(second).sum { |left, right| left * right } }
       dot.call(basis[0], basis[1]).abs < 1e-5 && dot.call(basis[0], basis[2]).abs < 1e-5 && dot.call(basis[1], basis[2]).abs < 1e-5
     end

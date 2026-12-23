@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Fix world matrices of nodes whose contents equal those of an earlier node.
+- Use linear blend skinning for mirrored joints, which dual quaternions cannot represent.
 
 ## [0.1.2] - 2026-09-26
 

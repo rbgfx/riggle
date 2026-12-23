@@ -349,6 +349,16 @@ RSpec.describe Riggle do
     expect(Riggle::Skinning.apply(primitive, skin, scene, method: :dqs).first.to_a).to eq([2.0, 0.0, 0.0])
   end
 
+  it "falls back to linear blend skinning for mirrored transforms" do
+    node = Riggle::Node.new(children: [], translation: Riggle::Vec3.new(x: 0, y: 0, z: 0), rotation: Riggle::Quat.new(x: 0, y: 0, z: 0, w: 1), scale: Riggle::Vec3.new(x: -1, y: 1, z: 1))
+    scene = Riggle::Scene.new(nodes: [node])
+    primitive = Riggle::Primitive.new(positions: [Riggle::Vec3.new(x: 1, y: 2, z: 3)], normals: [Riggle::Vec3.new(x: 1, y: 0, z: 0)], joints: [[0]], weights: [[1.0]])
+    skin = Riggle::Skin.new(joints: [0])
+
+    expect(Riggle::Skinning.apply(primitive, skin, scene, method: :dqs).first.to_a).to eq([-1.0, 2.0, 3.0])
+    expect(Riggle::Skinning.apply_normals(primitive, skin, scene, method: :dqs).first.to_a).to eq([-1.0, 0.0, 0.0])
+  end
+
   it "skins normals with inverse transpose and DQS rotation" do
     node = Riggle::Node.new(children: [], translation: Riggle::Vec3.new(x: 0, y: 0, z: 0), rotation: Riggle::Quat.new(x: 0, y: 0, z: 0, w: 1), scale: Riggle::Vec3.new(x: 2, y: 1, z: 1))
     scene = Riggle::Scene.new(nodes: [node])
