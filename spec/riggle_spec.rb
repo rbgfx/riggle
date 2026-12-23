@@ -259,6 +259,27 @@ RSpec.describe Riggle do
     end
   end
 
+  it "reads every glTF joint and weight set" do
+    bytes = [1.0, 2.0, 3.0].pack("e*") + [0, 1, 2, 3].pack("C*") + [4, 5, 6, 7].pack("C*") + [51, 51, 51, 51].pack("C*") + [51, 0, 0, 0].pack("C*")
+    accessor = { "componentType" => 5121, "count" => 1, "type" => "VEC4", "bufferView" => 0 }
+    document = {
+      "asset" => { "version" => "2.0" },
+      "buffers" => [{ "uri" => "data:application/octet-stream;base64,#{[bytes].pack('m0')}", "byteLength" => bytes.bytesize }],
+      "bufferViews" => [{ "buffer" => 0, "byteLength" => bytes.bytesize }],
+      "accessors" => [{ "bufferView" => 0, "componentType" => 5126, "count" => 1, "type" => "VEC3" },
+                      accessor.merge("byteOffset" => 12), accessor.merge("byteOffset" => 16),
+                      accessor.merge("byteOffset" => 20, "normalized" => true), accessor.merge("byteOffset" => 24, "normalized" => true)],
+      "meshes" => [{ "primitives" => [{ "attributes" => { "POSITION" => 0, "JOINTS_0" => 1, "JOINTS_1" => 2, "WEIGHTS_0" => 3, "WEIGHTS_1" => 4 } }] }]
+    }
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "influences.gltf")
+      File.write(path, JSON.generate(document))
+      primitive = Riggle.load(path).meshes.first.primitives.first
+      expect(primitive.joints).to eq([[0, 1, 2, 3, 4, 5, 6, 7]])
+      expect(primitive.weights).to eq([[0.2, 0.2, 0.2, 0.2, 0.2, 0.0, 0.0, 0.0]])
+    end
+  end
+
   it "interpolates animation channels and normalizes rotations" do
     channel = Riggle::Channel.new(node_index: 0, path: :translation, times: [0.0, 1.0], values: [[0.0, 0.0, 0.0], [2.0, 0.0, 0.0]])
     animation = Riggle::Animation.new(name: "move", channels: [channel])
