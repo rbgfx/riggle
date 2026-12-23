@@ -332,6 +332,14 @@ RSpec.describe Riggle do
     expect(Riggle::Primitive.new(positions: []).mode).to eq(:triangles)
   end
 
+  it "counts texture coordinates from the top of the image in OBJ files, as in glTF" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "model.obj")
+      File.write(path, "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0.25\nvt 0 1\nf 1/1 2/2 3/3\n")
+      expect(Riggle.load(path).meshes.first.primitives.first.uvs.map(&:to_a)).to eq([[0.0, 1.0], [1.0, 0.75], [0.0, 0.0]])
+    end
+  end
+
   it "generates missing glTF normals" do
     points = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 0], [0, 0, 1], [1, 0, 0]]
     bytes = points.flatten.pack("e*") + [0, 1, 2, 0, 2, 1].pack("C*")
@@ -539,7 +547,7 @@ RSpec.describe Riggle do
         expect(primitive.normals.map(&:to_a)).to eq([[0.0, 0.0, 1.0]] * quad + [[0.0, 1.0, 0.0]] * 3)
         expect(primitive.indices).to eq((0...quad + 3).to_a)
         expect(primitive.positions.last(3).map(&:to_a)).to eq([[0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]])
-        expect(primitive.uvs.last(3).map(&:to_a)).to eq([[0.0, 0.0], [1.0, 1.0], [0.0, 0.0]])
+        expect(primitive.uvs.last(3).map(&:to_a)).to eq([[0.0, 1.0], [1.0, 0.0], [0.0, 1.0]])
       end
     end
   end

@@ -80,6 +80,8 @@ OBJ files.
 
 `primitive.mode` is `:triangles`, `:lines`, or `:points`, and says how to read
 `primitive.indices`. glTF files can mix them. OBJ files hold only `:triangles`.
+Texture coordinates start at the top left of the image for both formats, as in
+RBGL.
 
 `normals: :smooth` generates normals only where the file has none, and works for
 OBJ and glTF files. Use `:force_smooth` to replace existing normals, or `:flat`

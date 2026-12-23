@@ -587,7 +587,7 @@ module Riggle
         fields = line.split
         case fields.shift
         when "v" then positions << Vec3.new(x: fields[0].to_f, y: fields[1].to_f, z: fields[2].to_f)
-        when "vt" then uvs << Vec2.new(x: fields[0].to_f, y: fields[1].to_f)
+        when "vt" then uvs << Vec2.new(x: fields[0].to_f, y: 1.0 - fields[1].to_f)
         when "vn" then normal_values << Vec3.new(x: fields[0].to_f, y: fields[1].to_f, z: fields[2].to_f)
         when "usemtl" then material_name = fields.join(" ")
         when "mtllib"

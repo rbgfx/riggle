@@ -22,6 +22,7 @@
 - Accept `normals: :smooth`, `:force_smooth`, and `:flat` for glTF files, as for OBJ files.
 - Add `Scene#each_mesh` to visit the placed meshes of the default glTF scene, and `Scene#scenes` and `Scene#default_scene` to pick another one.
 - Load glTF points and lines, which previously failed. `Primitive#mode` tells them apart from triangles.
+- Count the `v` texture coordinate of OBJ files from the top of the image, as glTF, RBGL, and Caustics do. Textured OBJ models rendered upside down. Remove any `1 - v` that your code applies to them.
 
 ## [0.1.2] - 2026-09-26
 
