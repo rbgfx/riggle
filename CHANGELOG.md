@@ -18,6 +18,7 @@
 - Add `Scene#world_matrices`, and treat omitted node translations, rotations, and scales as identity.
 - Speed up linear blend and dual quaternion skinning without changing the results.
 - Load glTF accessors and OBJ faces faster.
+- Load glTF triangle strips and fans, and files that require `KHR_mesh_quantization`, which previously failed.
 
 ## [0.1.2] - 2026-09-26
 

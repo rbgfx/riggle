@@ -280,6 +280,31 @@ RSpec.describe Riggle do
     end
   end
 
+  it "loads triangle strips and fans with quantized attributes" do
+    bytes = [[0, 0], [1, 0], [0, 1], [1, 1], [0, 2]].flat_map { |x, y| [x, y, 0, 0] }.pack("s<*") + [0, 0, 127, 0].pack("c*") * 5
+    document = {
+      "asset" => { "version" => "2.0" },
+      "extensionsUsed" => ["KHR_mesh_quantization"],
+      "extensionsRequired" => ["KHR_mesh_quantization"],
+      "buffers" => [{ "uri" => "data:application/octet-stream;base64,#{[bytes].pack("m0")}", "byteLength" => bytes.bytesize }],
+      "bufferViews" => [{ "buffer" => 0, "byteLength" => 40, "byteStride" => 8 }, { "buffer" => 0, "byteOffset" => 40, "byteLength" => 20, "byteStride" => 4 }],
+      "accessors" => [{ "bufferView" => 0, "componentType" => 5122, "count" => 5, "type" => "VEC3" }, { "bufferView" => 1, "componentType" => 5120, "normalized" => true, "count" => 5, "type" => "VEC3" }],
+      "meshes" => [{ "primitives" => [5, 6].map { |mode| { "attributes" => { "POSITION" => 0, "NORMAL" => 1 }, "mode" => mode } } }]
+    }
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "strip.gltf")
+      File.write(path, JSON.generate(document))
+      strip, fan = Riggle.load(path).meshes.first.primitives
+      expect(strip.indices).to eq([0, 1, 2, 1, 3, 2, 2, 3, 4])
+      expect(fan.indices).to eq([1, 2, 0, 2, 3, 0, 3, 4, 0])
+      expect(strip.positions.map(&:to_a)).to eq([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 2, 0]])
+      expect(strip.normals.map(&:to_a).uniq).to eq([[0.0, 0.0, 1.0]])
+
+      File.write(path, JSON.generate(document.merge("extensionsRequired" => ["KHR_mesh_quantization", "KHR_draco_mesh_compression"])))
+      expect { Riggle.load(path) }.to raise_error(Riggle::UnsupportedError, /KHR_draco_mesh_compression/)
+    end
+  end
+
   it "interpolates animation channels and normalizes rotations" do
     channel = Riggle::Channel.new(node_index: 0, path: :translation, times: [0.0, 1.0], values: [[0.0, 0.0, 0.0], [2.0, 0.0, 0.0]])
     animation = Riggle::Animation.new(name: "move", channels: [channel])
