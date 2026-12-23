@@ -61,6 +61,10 @@ primitive = scene.meshes.first.primitives.first
 puts primitive.positions.length
 ~~~
 
+`normals: :smooth` generates normals only where the file has none, and works for
+OBJ and glTF files. Use `:force_smooth` to replace existing normals, or `:flat`
+for one normal per face. `:flat` gives every face its own vertices.
+
 Pose a glTF model, then morph and skin each primitive of a node:
 
 ~~~ruby

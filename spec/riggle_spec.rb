@@ -305,6 +305,45 @@ RSpec.describe Riggle do
     end
   end
 
+  it "generates missing glTF normals" do
+    points = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 0], [0, 0, 1], [1, 0, 0]]
+    bytes = points.flatten.pack("e*") + [0, 1, 2, 0, 2, 1].pack("C*")
+    document = {
+      "asset" => { "version" => "2.0" },
+      "buffers" => [{ "uri" => "data:application/octet-stream;base64,#{[bytes].pack("m0")}", "byteLength" => bytes.bytesize }],
+      "bufferViews" => [{ "buffer" => 0, "byteLength" => 72 }, { "buffer" => 0, "byteOffset" => 72, "byteLength" => 6 }],
+      "accessors" => [0, 36].map { |offset| { "bufferView" => 0, "byteOffset" => offset, "componentType" => 5126, "count" => 3, "type" => "VEC3" } } +
+                     [{ "bufferView" => 1, "componentType" => 5121, "count" => 6, "type" => "SCALAR" }],
+      "meshes" => [
+        { "primitives" => [{ "attributes" => { "POSITION" => 0 } }, { "attributes" => { "POSITION" => 1 } }] },
+        { "primitives" => [{ "attributes" => { "POSITION" => 0, "NORMAL" => 1, "COLOR_0" => 0 }, "indices" => 2, "targets" => [{ "POSITION" => 1 }] }] }
+      ]
+    }
+    corner = Riggle::Vec3.new(x: 0, y: 1, z: 1).normalize.to_a
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "normals.gltf")
+      File.write(path, JSON.generate(document))
+      load = ->(normals) { Riggle.load(path, normals: normals).meshes.map(&:primitives) }
+
+      expect(load.call(:keep).first.map(&:normals)).to eq([nil, nil])
+      seam, authored = load.call(:smooth)
+      expect(seam.map { |primitive| primitive.normals.map(&:to_a) }).to eq([[corner, corner, [0.0, 0.0, 1.0]], [corner, [0.0, 1.0, 0.0], corner]])
+      expect(authored.first.normals.map(&:to_a)).to eq(points.last(3))
+      expect(load.call(:force_smooth).last.first.normals.map(&:to_a)).to eq([[0.0, 0.0, 0.0]] * 3)
+
+      flat = load.call(:flat).last.first
+      expect(flat.normals.map(&:to_a)).to eq([[0.0, 0.0, 1.0]] * 3 + [[0.0, 0.0, -1.0]] * 3)
+      expect(flat.positions.map(&:to_a)).to eq(points.values_at(0, 1, 2, 0, 2, 1))
+      expect(flat.colors.length).to eq(6)
+      expect(flat.indices).to eq([0, 1, 2, 3, 4, 5])
+      expect(flat.morph([1.0]).positions[4].to_a).to eq([1.0, 1.0, 0.0])
+
+      document["accessors"][2]["count"] = 5
+      File.write(path, JSON.generate(document))
+      expect { load.call(:flat) }.to raise_error(ArgumentError, /whole triangles/)
+    end
+  end
+
   it "interpolates animation channels and normalizes rotations" do
     channel = Riggle::Channel.new(node_index: 0, path: :translation, times: [0.0, 1.0], values: [[0.0, 0.0, 0.0], [2.0, 0.0, 0.0]])
     animation = Riggle::Animation.new(name: "move", channels: [channel])

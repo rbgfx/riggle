@@ -19,6 +19,7 @@
 - Speed up linear blend and dual quaternion skinning without changing the results.
 - Load glTF accessors and OBJ faces faster.
 - Load glTF triangle strips and fans, and files that require `KHR_mesh_quantization`, which previously failed.
+- Accept `normals: :smooth`, `:force_smooth`, and `:flat` for glTF files, as for OBJ files.
 
 ## [0.1.2] - 2026-09-26
 

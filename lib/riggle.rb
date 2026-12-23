@@ -514,6 +514,41 @@ module Riggle
     end
   end
 
+  module Normals
+    module_function
+
+    # Each part is [positions, keys, faces]. Corners with equal keys share a normal.
+    def smooth(parts)
+      normals = Hash.new { |hash, key| hash[key] = Vec3.new(x: 0, y: 0, z: 0) }
+      parts.each do |positions, keys, faces|
+        faces.each do |face|
+          normal = face_normal(positions.values_at(*face))
+          face.each { |index| normals[keys[index]] += normal }
+        end
+      end
+      normals.transform_values!(&:normalize)
+    end
+
+    def flat(primitive, faces)
+      order = primitive.indices
+      primitive.normals = faces.flat_map { |face| [face_normal(primitive.positions.values_at(*face)).normalize] * face.length }
+      %i[positions uvs colors joints weights].each do |name|
+        values = primitive[name]
+        primitive[name] = order.map { |index| values[index] } if values
+      end
+      primitive.targets = primitive.targets&.map { |target| MorphTarget.new(positions: target.positions && order.map { |index| target.positions[index] }) }
+      primitive.indices = (0...order.length).to_a
+      primitive
+    end
+
+    def face_normal(points)
+      first = points[0]
+      points.drop(1).each_cons(2).map { |second, third| (second - first).cross(third - first) }.reduce(:+)
+    end
+    private_class_method :face_normal
+  end
+  private_constant :Normals
+
   module OBJ
     module_function
 
@@ -566,11 +601,11 @@ module Riggle
           end
         end
       end
-      smooth = smooth_normals(groups.values) if %i[smooth force_smooth].include?(normals)
+      smooth = Normals.smooth(groups.values.map { |group| [group[:positions], group[:vertices].keys.map(&:first), group[:faces]] }) if %i[smooth force_smooth].include?(normals)
       primitives = groups.map do |name, group|
         primitive = Primitive.new(positions: group[:positions], uvs: group[:uvs].compact.empty? ? nil : group[:uvs], normals: group[:normals].compact.empty? ? nil : group[:normals], indices: group[:indices], material: materials[name] || Material.new(name: name, base_color_factor: [1, 1, 1, 1]))
         primitive.normals = group[:vertices].keys.map { |key| smooth[key[0]] } if (normals == :smooth && primitive.normals.nil?) || normals == :force_smooth
-        normals == :flat ? flat_shaded(primitive, group[:faces]) : primitive
+        normals == :flat ? Normals.flat(primitive, group[:faces]) : primitive
       end
       Scene.new(meshes: [Mesh.new(name: File.basename(path), primitives: primitives)], materials: materials.values)
     end
@@ -591,34 +626,6 @@ module Riggle
       [values[0], values[1], values[2]]
     end
     private_class_method :parse_vertex
-
-    def smooth_normals(groups)
-      normals = Hash.new { |hash, key| hash[key] = Vec3.new(x: 0, y: 0, z: 0) }
-      groups.each do |group|
-        corners = group[:vertices].keys
-        group[:faces].each do |face|
-          normal = face_normal(group[:positions].values_at(*face))
-          face.each { |index| normals[corners[index][0]] += normal }
-        end
-      end
-      normals.transform_values(&:normalize)
-    end
-    private_class_method :smooth_normals
-
-    def flat_shaded(primitive, faces)
-      primitive.normals = faces.flat_map { |face| [face_normal(primitive.positions.values_at(*face)).normalize] * face.length }
-      primitive.positions = primitive.indices.map { |index| primitive.positions[index] }
-      primitive.uvs = primitive.indices.map { |index| primitive.uvs[index] } if primitive.uvs
-      primitive.indices = (0...primitive.indices.length).to_a
-      primitive
-    end
-    private_class_method :flat_shaded
-
-    def face_normal(points)
-      first = points[0]
-      points.drop(1).each_cons(2).map { |second, third| (second - first).cross(third - first) }.reduce(:+)
-    end
-    private_class_method :face_normal
   end
 
   module MTL
@@ -666,7 +673,7 @@ module Riggle
     EXTENSIONS = %w[KHR_mesh_quantization].freeze
     FORMATS = { 5120 => "c", 5121 => "C", 5122 => "s<", 5123 => "S<", 5125 => "L<", 5126 => "e" }.freeze
 
-    def load(path, load_images: true, base_dir: File.dirname(path))
+    def load(path, normals: :keep, load_images: true, base_dir: File.dirname(path))
       json, binary = document(path)
       raise UnsupportedError, "glTF 2.x is required" unless json.dig("asset", "version").to_s.match?(/\A2\./)
       unsupported = json.fetch("extensionsRequired", []) - EXTENSIONS
@@ -818,6 +825,7 @@ module Riggle
             material: primitive.key?("material") ? reference.call(materials, primitive["material"], "material") : nil
           )
         end
+        shade(primitives, normals)
         Mesh.new(name: mesh["name"], primitives: primitives, weights: mesh["weights"] || primitives.first&.targets&.map { 0.0 })
       end
       node_definitions = json.fetch("nodes", [])
@@ -905,6 +913,20 @@ module Riggle
       [json, binary]
     end
     private_class_method :document
+
+    def shade(primitives, normals)
+      return if normals == :keep
+
+      targets = normals == :smooth ? primitives.reject(&:normals) : primitives
+      raise ArgumentError, "glTF indices do not describe whole triangles" unless targets.all? { |primitive| (primitive.indices.length % 3).zero? }
+      case normals
+      when :smooth, :force_smooth
+        smooth = Normals.smooth(targets.map { |primitive| [primitive.positions, primitive.positions, primitive.indices.each_slice(3)] })
+        targets.each { |primitive| primitive.normals = primitive.positions.map { |position| smooth[position] } }
+      when :flat then targets.each { |primitive| Normals.flat(primitive, primitive.indices.each_slice(3)) }
+      end
+    end
+    private_class_method :shade
 
     def triangles(indices, mode)
       return indices.drop(1).each_cons(2).flat_map { |second, third| [second, third, indices[0]] } if mode == 6
