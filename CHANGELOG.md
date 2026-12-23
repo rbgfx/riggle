@@ -4,6 +4,7 @@
 
 - Fix world matrices of nodes whose contents equal those of an earlier node.
 - Use linear blend skinning for mirrored joints, which dual quaternions cannot represent.
+- Loop every animation channel over the animation duration, so shorter channels stay in sync.
 
 ## [0.1.2] - 2026-09-26
 

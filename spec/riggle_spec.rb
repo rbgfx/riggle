@@ -272,6 +272,15 @@ RSpec.describe Riggle do
     expect(scene.world_matrix(0).transform(Riggle::Vec3.new(x: 0, y: 0, z: 0)).to_a).to eq([1.0, 0.0, 0.0])
   end
 
+  it "loops all channels over the animation duration" do
+    short, long = [1.0, 2.0].each_with_index.map do |duration, index|
+      Riggle::Channel.new(node_index: index, path: :translation, times: [0.0, duration], values: [[0.0, 0.0, 0.0], [duration, 0.0, 0.0]])
+    end
+    pose = Riggle::Animation.new(name: "walk", channels: [short, long]).sample(3.5, loop: true)
+
+    expect(pose.transform_values { |values| values[:translation].first }).to eq(0 => 1.0, 1 => 1.5)
+  end
+
   it "rejects invalid scene node indices" do
     node = Riggle::Node.new(children: [], translation: Riggle::Vec3.new(x: 0, y: 0, z: 0), rotation: Riggle::Quat.new(x: 0, y: 0, z: 0, w: 1), scale: Riggle::Vec3.new(x: 1, y: 1, z: 1))
     scene = Riggle::Scene.new(nodes: [node])

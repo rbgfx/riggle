@@ -178,8 +178,9 @@ module Riggle
     end
 
     def sample(time, loop: false)
+      time %= @duration if loop && @duration.positive?
       @channels.each_with_object({}) do |channel, pose|
-        (pose[channel.node_index] ||= {})[channel.path] = channel.sample(time, loop: loop)
+        (pose[channel.node_index] ||= {})[channel.path] = channel.sample(time)
       end
     end
   end
