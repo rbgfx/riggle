@@ -283,6 +283,16 @@ RSpec.describe Riggle do
     expect(node.translation.to_a).to eq([0, 0, 0])
   end
 
+  it "distinguishes nodes with equal contents when finding their parents" do
+    build = lambda do |x, children|
+      Riggle::Node.new(children: children, translation: Riggle::Vec3.new(x: x, y: 0, z: 0), rotation: Riggle::Quat.new(x: 0, y: 0, z: 0, w: 1), scale: Riggle::Vec3.new(x: 1, y: 1, z: 1))
+    end
+    scene = Riggle::Scene.new(nodes: [build.call(10, [2]), build.call(20, [3]), build.call(1, []), build.call(1, [])])
+
+    expect([2, 3].map { |index| scene.world_matrix(index)[0, 3] }).to eq([11.0, 21.0])
+    expect(scene.nodes.last(2).map { |node| scene.world_matrix(node)[0, 3] }).to eq([11.0, 21.0])
+  end
+
   it "transposes glTF column-major node matrices before transforming points" do
     path = File.join(Dir.tmpdir, "riggle-matrix.gltf")
     File.write(path, JSON.generate("asset" => { "version" => "2.0" }, "nodes" => [{ "matrix" => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 3, 4, 5, 1] }]))

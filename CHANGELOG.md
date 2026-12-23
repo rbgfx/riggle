@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Fix world matrices of nodes whose contents equal those of an earlier node.
+
 ## [0.1.2] - 2026-09-26
 
 - Correct blended dual quaternion transforms during skinning.

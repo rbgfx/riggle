@@ -428,10 +428,12 @@ module Riggle
 
     def world_matrix(node)
       if node.is_a?(Integer)
-        raise ArgumentError, "invalid node index: #{node}" unless node >= 0 && node < @nodes.length
-        node = @nodes[node]
+        index = node
+        raise ArgumentError, "invalid node index: #{node}" unless index >= 0 && index < @nodes.length
+        node = @nodes[index]
+      else
+        index = @nodes.index { |candidate| candidate.equal?(node) } || @nodes.index(node)
       end
-      index = @nodes.index(node)
       raise ArgumentError, "node is not part of the scene" unless index
       parent = @nodes.find { |candidate| candidate.children.to_a.include?(index) }
       local = node.matrix || Mat4.trs(node.translation, node.rotation, node.scale)
