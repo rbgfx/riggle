@@ -19,7 +19,8 @@ Riggle turns common 3D asset files into small Ruby scene objects: meshes, primit
 
 - OBJ loading with fan triangulation and negative indices.
 - glTF JSON and GLB loading, including data URI buffers and accessors.
-- Node transforms, materials, animation channels, and multiple scenes.
+- Node transforms, materials, and multiple scenes.
+- Animation clips that can be blended.
 - Linear blend skinning (LBS) and dual quaternion skinning (DQS).
 - Morph targets with animated weights.
 - Bounding boxes of posed scenes and primitives.
@@ -101,9 +102,9 @@ distance = bounds.radius / Math.sin(field_of_view / 2)
 target = bounds.center.to_a
 ~~~
 
-`scene.cameras` holds the glTF cameras in world space, in the current pose. Each has
-a `position`, a `target` one step ahead, and an `up` direction. Larb accepts them
-directly:
+`scene.cameras` holds the glTF cameras in world space, in the current pose, and is
+empty when the file has none. Each has a `position`, a `target` one step ahead, and an
+`up` direction. Larb accepts them directly:
 
 ~~~ruby
 require "larb"
@@ -133,6 +134,21 @@ scene = Riggle.load("character.glb")
 scene.apply_pose!(scene.animations.first.sample(1.25, loop: true))
 primitives = scene.world_primitives
 ~~~
+
+`animation.name` and `animation.duration`, in seconds, help to pick a clip. `sample`
+returns a hash from node indices to `:translation`, `:rotation`, `:scale`, and
+`:weights`. Mix two of them with `blend_poses`, for example to fade from one clip to
+another within 0.3 seconds. A weight of 0 is the first pose and 1 the second:
+
+~~~ruby
+walk, run = %w[walk run].map { |name| scene.animations.find { |animation| animation.name == name } }
+fade = time_since_switch / 0.3
+scene.apply_pose!(scene.blend_poses(walk.sample(time, loop: true), run.sample(time, loop: true), fade))
+~~~
+
+A node that only one clip moves blends with its loaded position. `apply_pose!` keeps the
+nodes that a pose does not mention where they are. Call `scene.reset_pose!` first to
+switch to a clip that moves fewer nodes.
 
 To use dual quaternion skinning, or to deform only one node, call the steps
 yourself:

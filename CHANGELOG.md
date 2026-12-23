@@ -31,6 +31,7 @@
 - Add `Scene#world_primitives`, which returns the primitives of the posed scene in world space, and reverses the faces of mirrored nodes.
 - Read `metallic`, `roughness`, `metallic_roughness_texture`, and `emissive_texture` of glTF materials, and multiply `emissive` by `KHR_materials_emissive_strength`. Files that require the extension failed to load.
 - Add `Scene#cameras`, which returns the glTF cameras in world space.
+- Add `Scene#blend_poses` to fade between animations, and `Scene#reset_pose!` to return to the loaded pose.
 
 ## [0.1.2] - 2026-09-26
 

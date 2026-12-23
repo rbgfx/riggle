@@ -512,6 +512,10 @@ module Riggle
   end
 
   class Scene
+    # The values of a node that a file or a builder leaves open.
+    REST = { translation: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1], weights: nil }.freeze
+    private_constant :REST
+
     attr_reader :meshes, :nodes, :materials, :animations, :skins, :scenes, :default_scene
 
     def initialize(meshes: [], nodes: [], materials: [], animations: [], skins: [], scenes: [], default_scene: scenes.first)
@@ -522,6 +526,7 @@ module Riggle
       @skins = skins
       @scenes = scenes
       @default_scene = default_scene
+      @rest = nodes.map { |node| REST.keys.to_h { |path| [path, node[path].dup] } }
     end
 
     def each_mesh(sub_scene = default_scene)
@@ -613,7 +618,37 @@ module Riggle
       self
     end
 
+    # Mixes two poses, from the first at weight 0 to the second at weight 1. A value that only
+    # one of them has is mixed with the value the node was loaded with.
+    def blend_poses(first, second, weight)
+      weight = Float(weight)
+      raise ArgumentError, "pose weight must not be NaN" if weight.nan?
+
+      weight = weight.clamp(0.0, 1.0)
+      (first.keys | second.keys).to_h do |index|
+        raise ArgumentError, "invalid node index: #{index}" unless index.is_a?(Integer) && index >= 0 && index < @rest.length
+
+        from, to = first.fetch(index, {}), second.fetch(index, {})
+        [index, (from.keys | to.keys).to_h { |path| [path, blend_values(path, from[path], to[path], @rest[index][path], weight)] }]
+      end
+    end
+
+    # Moves every node back to where it was loaded.
+    def reset_pose!
+      @rest.zip(@nodes) { |rest, node| rest.each { |path, value| node[path] = value.dup } }
+      self
+    end
+
     private
+
+    def blend_values(path, from, to, rest, weight)
+      rest = rest&.to_a || REST[path] || (from || to).map { 0.0 }
+      from ||= rest
+      to ||= rest
+      return Quat.slerp(Quat.new(**%i[x y z w].zip(from).to_h), Quat.new(**%i[x y z w].zip(to).to_h), weight).to_a if path == :rotation
+
+      from.zip(to).map { |left, right| left + (right - left) * weight }
+    end
 
     def each_node(sub_scene)
       matrices = world_matrices

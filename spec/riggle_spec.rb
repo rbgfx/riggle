@@ -668,6 +668,44 @@ RSpec.describe Riggle do
     expect(pose.transform_values { |values| values[:translation].first }).to eq(0 => 1.0, 1 => 1.5)
   end
 
+  describe "mixing animations" do
+    let(:scene) do
+      build = ->(**values) { Riggle::Node.new(children: [], translation: Riggle::Vec3.new(x: 0, y: 5, z: 0), **values) }
+      Riggle::Scene.new(nodes: [build.call(children: [1]), build.call(weights: [0.2, 0.4])])
+    end
+    let(:quarter) { [0, 0, Math.sqrt(0.5), Math.sqrt(0.5)] }
+    let(:walk) { { 0 => { translation: [2, 5, 0], rotation: quarter } } }
+    let(:nod) { { 0 => { rotation: [0, 0, 0, -1] }, 1 => { translation: [0, 1, 0], weights: [1.0, 0.0] } } }
+
+    it "blends every value that either pose moves" do
+      pose = scene.blend_poses(walk, nod, 0.25)
+
+      expect(pose[0][:translation]).to eq([1.5, 5.0, 0.0])
+      expect(2 * Math.atan2(pose[0][:rotation][2], pose[0][:rotation][3])).to be_within(1e-12).of(Math::PI / 2 * 0.75)
+      expect(pose[1][:translation]).to eq([0.0, 4.0, 0.0])
+      expect(pose[1][:weights].map { |weight| weight.round(12) }).to eq([0.4, 0.3])
+      expect(walk).to eq(0 => { translation: [2, 5, 0], rotation: quarter })
+    end
+
+    it "reaches both ends and accepts weights past them, as an unfinished fade has" do
+      positions = [-1, 0, 1, 1.5].map { |weight| scene.blend_poses(walk, nod, weight)[0][:translation] }
+
+      expect(positions).to eq([[2, 5, 0], [2, 5, 0], [0, 5, 0], [0, 5, 0]])
+      expect { scene.blend_poses(walk, nod, Float::NAN) }.to raise_error(ArgumentError, /weight/)
+      expect { scene.blend_poses(walk, { 2 => { translation: [0, 0, 0] } }, 0) }.to raise_error(ArgumentError, /node/)
+    end
+
+    it "mixes with the loaded pose, not with the last one, and returns to it" do
+      scene.apply_pose!(walk)
+      scene.nodes[1].translation.y = 9
+
+      expect(scene.blend_poses(walk, {}, 0.5)[0][:translation]).to eq([1.0, 5.0, 0.0])
+      scene.reset_pose!
+      expect(scene.nodes.map { |node| node.translation.to_a }).to eq([[0, 5, 0], [0, 5, 0]])
+      expect(scene.world_matrix(1).transform(Riggle::Vec3.new(x: 1, y: 0, z: 0)).to_a).to eq([1.0, 10.0, 0.0])
+    end
+  end
+
   it "rejects invalid scene node indices" do
     node = Riggle::Node.new(children: [], translation: Riggle::Vec3.new(x: 0, y: 0, z: 0), rotation: Riggle::Quat.new(x: 0, y: 0, z: 0, w: 1), scale: Riggle::Vec3.new(x: 1, y: 1, z: 1))
     scene = Riggle::Scene.new(nodes: [node])
