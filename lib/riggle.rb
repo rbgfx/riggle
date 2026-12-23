@@ -105,7 +105,9 @@ module Riggle
   Material = Struct.new(:name, :base_color_factor, :base_color_texture, :emissive, :alpha_mode, keyword_init: true)
   TextureRef = Struct.new(:path, :image, keyword_init: true)
   MorphTarget = Struct.new(:positions, :normals, keyword_init: true)
-  Primitive = Struct.new(:positions, :normals, :uvs, :colors, :indices, :material, :joints, :weights, :targets, keyword_init: true) do
+  Primitive = Struct.new(:positions, :normals, :uvs, :colors, :indices, :material, :joints, :weights, :targets, :mode, keyword_init: true) do
+    def mode = self[:mode] || :triangles
+
     def morph(weights)
       return self unless targets && weights
       raise ArgumentError, "morph weights do not match targets" unless weights.length == targets.length
@@ -689,6 +691,7 @@ module Riggle
 
     COMPONENTS = { "SCALAR" => 1, "VEC2" => 2, "VEC3" => 3, "VEC4" => 4, "MAT2" => 4, "MAT3" => 9, "MAT4" => 16 }.freeze
     EXTENSIONS = %w[KHR_mesh_quantization].freeze
+    MODES = %i[points lines lines lines triangles triangles triangles].each_with_index.to_h { |mode, index| [index, mode] }.freeze
     FORMATS = { 5120 => "c", 5121 => "C", 5122 => "s<", 5123 => "S<", 5125 => "L<", 5126 => "e" }.freeze
 
     def load(path, normals: :keep, load_images: true, base_dir: File.dirname(path))
@@ -807,7 +810,7 @@ module Riggle
       meshes = json.fetch("meshes", []).map do |mesh|
         primitives = mesh.fetch("primitives").map do |primitive|
           mode = primitive["mode"] || 4
-          raise UnsupportedError, "only triangle glTF primitives are supported" unless [4, 5, 6].include?(mode)
+          topology = MODES.fetch(mode) { raise ArgumentError, "invalid glTF primitive mode: #{mode.inspect}" }
           attributes = primitive.fetch("attributes")
           raise ArgumentError, "glTF primitive has no POSITION attribute" unless attributes["POSITION"]
 
@@ -830,7 +833,7 @@ module Riggle
           colors = attribute.call("COLOR_0", "VEC3", "VEC4")&.map { |value| Color.new(r: value[0], g: value[1], b: value[2], a: value.fetch(3, 1.0)) }
           indices = primitive["indices"] ? access.call(primitive["indices"]) : (0...positions.length).to_a
           raise ArgumentError, "glTF vertex index is out of range" unless indices.all? { |index| index.is_a?(Integer) && index < positions.length }
-          indices = triangles(indices, mode) unless mode == 4
+          indices = expand(indices, mode)
           Primitive.new(
             positions: positions,
             normals: vectors.call("NORMAL", attributes),
@@ -839,6 +842,7 @@ module Riggle
             joints: influences.call("JOINTS"),
             weights: influences.call("WEIGHTS"),
             indices: indices,
+            mode: topology,
             targets: primitive["targets"]&.map { |target| MorphTarget.new(positions: vectors.call("POSITION", target), normals: vectors.call("NORMAL", target)) },
             material: primitive.key?("material") ? reference.call(materials, primitive["material"], "material") : nil
           )
@@ -939,7 +943,7 @@ module Riggle
     def shade(primitives, normals)
       return if normals == :keep
 
-      targets = normals == :smooth ? primitives.reject(&:normals) : primitives
+      targets = primitives.select { |primitive| primitive.mode == :triangles && !(normals == :smooth && primitive.normals) }
       raise ArgumentError, "glTF indices do not describe whole triangles" unless targets.all? { |primitive| (primitive.indices.length % 3).zero? }
       case normals
       when :smooth, :force_smooth
@@ -950,12 +954,16 @@ module Riggle
     end
     private_class_method :shade
 
-    def triangles(indices, mode)
-      return indices.drop(1).each_cons(2).flat_map { |second, third| [second, third, indices[0]] } if mode == 6
-
-      indices.each_cons(3).with_index.flat_map { |(first, second, third), index| index.even? ? [first, second, third] : [first, third, second] }
+    def expand(indices, mode)
+      case mode
+      when 2 then [*expand(indices, 3), *indices.last, *indices.first]
+      when 3 then indices.each_cons(2).to_a.flatten
+      when 5 then indices.each_cons(3).with_index.flat_map { |(first, second, third), index| index.even? ? [first, second, third] : [first, third, second] }
+      when 6 then indices.drop(1).each_cons(2).flat_map { |second, third| [second, third, indices[0]] }
+      else indices
+      end
     end
-    private_class_method :triangles
+    private_class_method :expand
 
     def buffer_data(definition, binary, base_dir)
       uri = definition["uri"]

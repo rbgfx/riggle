@@ -78,6 +78,9 @@ entry of `scene.scenes` to visit another, such as
 identity, because skinning already returns world positions. `node` is `nil` for
 OBJ files.
 
+`primitive.mode` is `:triangles`, `:lines`, or `:points`, and says how to read
+`primitive.indices`. glTF files can mix them. OBJ files hold only `:triangles`.
+
 `normals: :smooth` generates normals only where the file has none, and works for
 OBJ and glTF files. Use `:force_smooth` to replace existing normals, or `:flat`
 for one normal per face. `:flat` gives every face its own vertices.
@@ -104,6 +107,9 @@ When RBGL is available, convert a primitive with:
 
 ~~~ruby
 vertex_buffer, index_buffer = primitive.to_rbgl
+context.bind_vertex_buffer(vertex_buffer)
+context.bind_index_buffer(index_buffer)
+context.draw_elements(primitive.mode, primitive.indices.length)
 ~~~
 
 Pass an <code>RBGL::Engine::VertexLayout</code> to select an explicit layout.

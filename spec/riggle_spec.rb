@@ -305,6 +305,33 @@ RSpec.describe Riggle do
     end
   end
 
+  it "loads glTF points and lines" do
+    bytes = [[0, 0, 0], [1, 0, 0], [1, 1, 0]].flatten.pack("e*")
+    document = {
+      "asset" => { "version" => "2.0" },
+      "buffers" => [{ "uri" => "data:application/octet-stream;base64,#{[bytes].pack("m0")}", "byteLength" => bytes.bytesize }],
+      "bufferViews" => [{ "buffer" => 0, "byteLength" => 36 }],
+      "accessors" => [3, 2].map { |count| { "bufferView" => 0, "componentType" => 5126, "count" => count, "type" => "VEC3" } },
+      "meshes" => [{ "primitives" => [[0, 0], [1, 1], [2, 0], [3, 0], [4, 0]].map { |mode, accessor| { "attributes" => { "POSITION" => accessor }, "mode" => mode } } }]
+    }
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "lines.gltf")
+      File.write(path, JSON.generate(document))
+      %i[keep smooth flat].each do |normals|
+        primitives = Riggle.load(path, normals: normals).meshes.first.primitives
+        expect(primitives.map { |primitive| [primitive.mode, primitive.indices] }).to eq(
+          [[:points, [0, 1, 2]], [:lines, [0, 1]], [:lines, [0, 1, 1, 2, 2, 0]], [:lines, [0, 1, 1, 2]], [:triangles, [0, 1, 2]]]
+        )
+        expect(primitives.map { |primitive| primitive.normals.nil? }).to eq([true] * 4 + [normals == :keep])
+      end
+
+      document["meshes"][0]["primitives"][0]["mode"] = 7
+      File.write(path, JSON.generate(document))
+      expect { Riggle.load(path) }.to raise_error(ArgumentError, /primitive mode: 7/)
+    end
+    expect(Riggle::Primitive.new(positions: []).mode).to eq(:triangles)
+  end
+
   it "generates missing glTF normals" do
     points = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 0], [0, 0, 1], [1, 0, 0]]
     bytes = points.flatten.pack("e*") + [0, 1, 2, 0, 2, 1].pack("C*")
