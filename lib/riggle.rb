@@ -145,7 +145,7 @@ module Riggle
       time %= duration if loop && duration.positive?
       return value_at(0) if time <= @times.first
       return value_at(@times.length - 1) if time >= @times.last
-      index = @times.each_index.find { |candidate| @times[candidate + 1] && time < @times[candidate + 1] } || @times.length - 2
+      index = @times.bsearch_index { |candidate| candidate > time } - 1
       span = @times[index + 1] - @times[index]
       amount = span.zero? ? 0.0 : (time - @times[index]) / span
       return value_at(index) if @interpolation == "STEP"
@@ -232,70 +232,81 @@ module Riggle
           raise ArgumentError, "invalid skin joint index: #{index}" unless index.is_a?(Integer) && index >= 0 && index < skin.joints.length
         end
       end
+      world = scene.world_matrices
       skin.joints.map.with_index do |joint, index|
-        scene.world_matrix(joint) * (skin.inverse_bind_matrices&.[](index) || Mat4.identity)
+        matrix = joint.is_a?(Integer) && joint >= 0 && world[joint] || scene.world_matrix(joint)
+        matrix * (skin.inverse_bind_matrices&.[](index) || Mat4.identity)
       end
     end
     private_class_method :joint_matrices
 
     def apply_linear_blend(primitive, matrices)
+      rows = matrices.map(&:values)
       primitive.positions.each_with_index.map do |position, index|
         joints = primitive.joints&.[](index) || [0]
-        weights = primitive.weights&.[](index) || [1.0]
-        total = weights.sum
-        weights = weights.map { |weight| weight / total } if total.positive? && total != 1.0
-        result = Vec3.new(x: 0.0, y: 0.0, z: 0.0)
-        joints.each_with_index { |joint, weight_index| result += matrices[joint].transform(position) * (weights[weight_index] || 0) if matrices[joint] }
-        result
+        weights = normalized_weights(primitive.weights&.[](index) || [1.0])
+        px, py, pz = position.x, position.y, position.z
+        x = y = z = 0.0
+        joints.each_with_index do |joint, weight_index|
+          m = rows[joint]
+          weight = weights[weight_index] || 0
+          next if m.nil? || weight.zero?
+
+          # Array#sum compensates rounding, which plain addition would not.
+          w = [m[12] * px, m[13] * py, m[14] * pz, m[15]].sum
+          x += [m[0] * px, m[1] * py, m[2] * pz, m[3]].sum / w * weight
+          y += [m[4] * px, m[5] * py, m[6] * pz, m[7]].sum / w * weight
+          z += [m[8] * px, m[9] * py, m[10] * pz, m[11]].sum / w * weight
+        end
+        Vec3.new(x: x, y: y, z: z)
       end
     end
     private_class_method :apply_linear_blend
 
     def apply_linear_blend_normals(primitive, matrices)
+      rows = matrices.map { |matrix| normal_matrix(matrix) }
       primitive.normals.each_with_index.map do |normal, index|
         joints = primitive.joints&.[](index) || [0]
         weights = primitive.weights&.[](index) || [1.0]
         raise ArgumentError, "skin weights do not match joints" if joints.length != weights.length
-        total = weights.sum
-        weights = weights.map { |weight| weight / total } if total.positive? && total != 1.0
-        result = Vec3.new(x: 0.0, y: 0.0, z: 0.0)
+        weights = normalized_weights(weights)
+        nx, ny, nz = normal.x, normal.y, normal.z
+        x = y = z = 0.0
         joints.each_with_index do |joint, weight_index|
-          matrix = matrices[joint]
-          result += inverse_transpose_direction(matrix, normal) * (weights[weight_index] || 0) if matrix
+          m = rows[joint]
+          weight = weights[weight_index]
+          next if m.nil? || weight.zero?
+
+          x += (m[0] * nx + m[1] * ny + m[2] * nz) * weight
+          y += (m[3] * nx + m[4] * ny + m[5] * nz) * weight
+          z += (m[6] * nx + m[7] * ny + m[8] * nz) * weight
         end
-        result.normalize
+        Vec3.new(x: x, y: y, z: z).normalize
       end
     end
     private_class_method :apply_linear_blend_normals
 
-    def inverse_transpose_direction(matrix, direction)
+    def normalized_weights(weights)
+      total = weights.sum
+      total.positive? && total != 1.0 ? weights.map { |weight| weight / total } : weights
+    end
+    private_class_method :normalized_weights
+
+    # The rows of the inverse transpose, or of the matrix itself when it is singular.
+    def normal_matrix(matrix)
       a, b, c = matrix[0, 0], matrix[0, 1], matrix[0, 2]
       d, e, f = matrix[1, 0], matrix[1, 1], matrix[1, 2]
       g, h, i = matrix[2, 0], matrix[2, 1], matrix[2, 2]
       determinant = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
-      return direction_from_matrix(matrix, direction) if determinant.abs < 1e-12
+      return [a, b, c, d, e, f, g, h, i] if determinant.abs < 1e-12
 
-      inverse = [
-        (e * i - f * h) / determinant, (c * h - b * i) / determinant, (b * f - c * e) / determinant,
-        (f * g - d * i) / determinant, (a * i - c * g) / determinant, (c * d - a * f) / determinant,
-        (d * h - e * g) / determinant, (b * g - a * h) / determinant, (a * e - b * d) / determinant
+      [
+        (e * i - f * h) / determinant, (f * g - d * i) / determinant, (d * h - e * g) / determinant,
+        (c * h - b * i) / determinant, (a * i - c * g) / determinant, (b * g - a * h) / determinant,
+        (b * f - c * e) / determinant, (c * d - a * f) / determinant, (a * e - b * d) / determinant
       ]
-      Vec3.new(
-        x: inverse[0] * direction.x + inverse[3] * direction.y + inverse[6] * direction.z,
-        y: inverse[1] * direction.x + inverse[4] * direction.y + inverse[7] * direction.z,
-        z: inverse[2] * direction.x + inverse[5] * direction.y + inverse[8] * direction.z
-      )
     end
-    private_class_method :inverse_transpose_direction
-
-    def direction_from_matrix(matrix, direction)
-      Vec3.new(
-        x: matrix[0, 0] * direction.x + matrix[0, 1] * direction.y + matrix[0, 2] * direction.z,
-        y: matrix[1, 0] * direction.x + matrix[1, 1] * direction.y + matrix[1, 2] * direction.z,
-        z: matrix[2, 0] * direction.x + matrix[2, 1] * direction.y + matrix[2, 2] * direction.z
-      )
-    end
-    private_class_method :direction_from_matrix
+    private_class_method :normal_matrix
 
     def rigid_transform?(matrix)
       basis = [
@@ -337,20 +348,25 @@ module Riggle
       weights = primitive.weights&.[](index) || [1.0]
       raise ArgumentError, "skin weights do not match joints" if joints.length != weights.length
       reference = nil
-      real = Array.new(4, 0.0)
-      dual = Array.new(4, 0.0)
+      rx = ry = rz = rw = dx = dy = dz = dw = 0.0
       joints.each_with_index do |joint, weight_index|
-        pair = dual_quaternions[joint]
-        next unless pair
+        real, dual = dual_quaternions[joint]
+        next unless real
         weight = weights[weight_index].to_f
-        reference ||= pair[0]
-        sign = quaternion_dot(reference, pair[0]).negative? ? -1.0 : 1.0
-        4.times do |component|
-          real[component] += pair[0][component] * weight * sign
-          dual[component] += pair[1][component] * weight * sign
-        end
+        reference ||= real
+        next if weight.zero?
+
+        sign = quaternion_dot(reference, real).negative? ? -1.0 : 1.0
+        rx += real[0] * weight * sign
+        ry += real[1] * weight * sign
+        rz += real[2] * weight * sign
+        rw += real[3] * weight * sign
+        dx += dual[0] * weight * sign
+        dy += dual[1] * weight * sign
+        dz += dual[2] * weight * sign
+        dw += dual[3] * weight * sign
       end
-      [real, dual]
+      [[rx, ry, rz, rw], [dx, dy, dz, dw]]
     end
     private_class_method :blended_dual_quaternion
 
@@ -432,7 +448,7 @@ module Riggle
     private_class_method :quaternion_normalize
 
     def quaternion_dot(first, second)
-      first.zip(second).sum { |left, right| left * right }
+      [first[0] * second[0], first[1] * second[1], first[2] * second[2], first[3] * second[3]].sum
     end
     private_class_method :quaternion_dot
   end
@@ -457,9 +473,22 @@ module Riggle
         index = @nodes.index { |candidate| candidate.equal?(node) } || @nodes.index(node)
       end
       raise ArgumentError, "node is not part of the scene" unless index
-      parent = @nodes.find { |candidate| candidate.children.to_a.include?(index) }
-      local = node.matrix || Mat4.trs(node.translation, node.rotation, node.scale)
-      parent ? world_matrix(parent) * local : local
+      parent = @nodes.index { |candidate| candidate.children.to_a.include?(index) }
+      parent ? world_matrix(parent) * local_matrix(node) : local_matrix(node)
+    end
+
+    def world_matrices
+      parents = {}
+      @nodes.each_with_index { |node, index| node.children.to_a.each { |child| parents[child] ||= index } }
+      matrices = Array.new(@nodes.length)
+      resolve = lambda do |index|
+        matrices[index] ||= begin
+          parent = parents[index]
+          parent ? resolve.call(parent) * local_matrix(@nodes[index]) : local_matrix(@nodes[index])
+        end
+      end
+      @nodes.each_index { |index| resolve.call(index) }
+      matrices
     end
 
     def apply_pose!(pose)
@@ -476,6 +505,12 @@ module Riggle
         end
       end
       self
+    end
+
+    private
+
+    def local_matrix(node)
+      node.matrix || Mat4.trs(node.translation || Vec3.new(x: 0, y: 0, z: 0), node.rotation || Quat.new(x: 0, y: 0, z: 0, w: 1), node.scale || Vec3.new(x: 1, y: 1, z: 1))
     end
   end
 

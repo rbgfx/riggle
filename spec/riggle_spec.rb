@@ -517,6 +517,14 @@ RSpec.describe Riggle do
     expect(scene.nodes.last(2).map { |node| scene.world_matrix(node)[0, 3] }).to eq([11.0, 21.0])
   end
 
+  it "computes the world matrices of all nodes at once" do
+    offset = ->(x) { Riggle::Vec3.new(x: x, y: 0, z: 0) }
+    scene = Riggle::Scene.new(nodes: [Riggle::Node.new(translation: offset.call(1)), Riggle::Node.new(children: [0, 2], translation: offset.call(10)), Riggle::Node.new(scale: Riggle::Vec3.new(x: 2, y: 2, z: 2))])
+
+    expect(scene.world_matrices.map(&:values)).to eq([0, 1, 2].map { |index| scene.world_matrix(index).values })
+    expect(scene.world_matrices.map { |matrix| matrix[0, 3] }).to eq([11.0, 10.0, 10.0])
+  end
+
   it "transposes glTF column-major node matrices before transforming points" do
     path = File.join(Dir.tmpdir, "riggle-matrix.gltf")
     File.write(path, JSON.generate("asset" => { "version" => "2.0" }, "nodes" => [{ "matrix" => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 3, 4, 5, 1] }]))

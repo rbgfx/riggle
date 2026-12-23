@@ -76,6 +76,9 @@ node.mesh.primitives.each do |primitive|
 end
 ~~~
 
+Use `scene.world_matrices` to place every node; it returns one matrix per entry of
+`scene.nodes`.
+
 When RBGL is available, convert a primitive with:
 
 ~~~ruby

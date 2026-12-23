@@ -15,6 +15,8 @@
 - Read all glTF `JOINTS_n` and `WEIGHTS_n` sets instead of only the first four influences.
 - Add morph targets: `Primitive#targets`, `Primitive#morph`, node weights, and `weights` animation channels, which previously failed when sampled.
 - Ignore glTF animation channels without a target node and reject samplers whose input and output counts differ.
+- Add `Scene#world_matrices`, and treat omitted node translations, rotations, and scales as identity.
+- Speed up linear blend and dual quaternion skinning without changing the results.
 
 ## [0.1.2] - 2026-09-26
 
