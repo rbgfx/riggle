@@ -464,7 +464,7 @@ module Riggle
     module_function
 
     def load(path, normals: :keep, triangulate: true, base_dir: File.dirname(path))
-      lines = File.read(path).gsub(/\\\r?\n/, "").lines
+      lines = Riggle.read_text(path).gsub(/\\\r?\n/, "").lines
       positions = []
       uvs = []
       normal_values = []
@@ -569,7 +569,7 @@ module Riggle
     def load(path)
       current = nil
       result = {}
-      File.read(path).each_line do |line|
+      Riggle.read_text(path).each_line do |line|
         fields = line.split
         next if fields.empty? || fields.first.start_with?("#")
         case fields.shift
@@ -833,6 +833,11 @@ module Riggle
       end
     end
     private_class_method :normalize
+  end
+
+  def self.read_text(path)
+    text = File.read(path, mode: "rb:BOM|UTF-8")
+    text.valid_encoding? ? text : text.force_encoding(Encoding::ISO_8859_1).encode(Encoding::UTF_8)
   end
 
   module_function

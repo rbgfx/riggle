@@ -7,6 +7,7 @@
 - Loop every animation channel over the animation duration, so shorter channels stay in sync.
 - Generate one normal per face with `normals: :flat`, which previously averaged them.
 - Smooth generated OBJ normals across UV, normal, and material seams, including with `normals: :force_smooth`.
+- Read OBJ and MTL files that contain Latin-1 bytes or a byte order mark.
 
 ## [0.1.2] - 2026-09-26
 

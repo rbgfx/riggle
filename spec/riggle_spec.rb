@@ -264,6 +264,21 @@ RSpec.describe Riggle do
     expect(primitive.normals.map(&:to_a)).to eq([[0.0, 0.0, 1.0]] * 4)
   end
 
+  it "reads OBJ and MTL files that are not UTF-8 or start with a byte order mark" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "model.obj")
+      obj = "mtllib model.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl caf\u00e9\nf 1 2 3\n"
+      mtl = "newmtl caf\u00e9\nKd 0.5 0.25 0\n"
+      [->(text) { text.encode("ISO-8859-1") }, ->(text) { "\uFEFF#{text}" }].each do |encode|
+        File.binwrite(path, encode.call(obj))
+        File.binwrite(File.join(directory, "model.mtl"), encode.call(mtl))
+        primitive = Riggle.load(path).meshes.first.primitives.first
+        expect(primitive.material.name).to eq("caf\u00e9")
+        expect(primitive.material.base_color_factor).to eq([0.5, 0.25, 0.0, 1])
+      end
+    end
+  end
+
   it "gives every face its own normal in flat mode" do
     Dir.mktmpdir do |directory|
       path = File.join(directory, "corner.obj")
