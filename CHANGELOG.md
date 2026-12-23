@@ -11,6 +11,7 @@
 - Keep MTL opacity set before `Kd`, read `Tr`, `Ke`, and several `mtllib` files, and skip `map_Kd` options.
 - Load glTF buffers and images with percent-encoded URIs or below a symlinked directory.
 - Load glTF files with missing images when `load_images: false`, and textures without a source.
+- Reject glTF primitives with out-of-range indices or mismatched attributes with clear errors.
 
 ## [0.1.2] - 2026-09-26
 

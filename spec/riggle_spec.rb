@@ -229,6 +229,36 @@ RSpec.describe Riggle do
     end
   end
 
+  it "rejects malformed glTF primitives with clear errors" do
+    bytes = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0].pack("e*") + [0, 1, 3].pack("C*")
+    document = {
+      "asset" => { "version" => "2.0" },
+      "buffers" => [{ "uri" => "data:application/octet-stream;base64,#{[bytes].pack('m0')}", "byteLength" => bytes.bytesize }],
+      "bufferViews" => [{ "buffer" => 0, "byteLength" => 36 }, { "buffer" => 0, "byteOffset" => 36, "byteLength" => 3 }],
+      "accessors" => [{ "bufferView" => 0, "componentType" => 5126, "count" => 3, "type" => "VEC3" },
+                      { "bufferView" => 1, "componentType" => 5121, "count" => 3, "type" => "SCALAR" },
+                      { "bufferView" => 0, "componentType" => 5126, "count" => 2, "type" => "VEC3" }],
+      "meshes" => [{ "primitives" => [{ "attributes" => { "POSITION" => 0 } }] }]
+    }
+    changes = [
+      [/vertex index is out of range/, ->(json) { json["meshes"][0]["primitives"][0]["indices"] = 1 }],
+      [/invalid glTF POSITION accessor type: SCALAR/, ->(json) { json["meshes"][0]["primitives"][0]["attributes"]["POSITION"] = 1 }],
+      [/no POSITION attribute/, ->(json) { json["meshes"][0]["primitives"][0]["attributes"] = {} }],
+      [/NORMAL count does not match POSITION/, ->(json) { json["meshes"][0]["primitives"][0]["attributes"]["NORMAL"] = 2 }],
+      [/accessor component type: 5124/, ->(json) { json["accessors"][0]["componentType"] = 5124 }],
+      [/accessor type: "VEC5"/, ->(json) { json["accessors"][1]["type"] = "VEC5"; json["meshes"][0]["primitives"][0]["indices"] = 1 }]
+    ]
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "malformed.gltf")
+      changes.each do |message, change|
+        invalid = JSON.parse(JSON.generate(document))
+        change.call(invalid)
+        File.write(path, JSON.generate(invalid))
+        expect { Riggle.load(path) }.to raise_error(ArgumentError, message)
+      end
+    end
+  end
+
   it "interpolates animation channels and normalizes rotations" do
     channel = Riggle::Channel.new(node_index: 0, path: :translation, times: [0.0, 1.0], values: [[0.0, 0.0, 0.0], [2.0, 0.0, 0.0]])
     animation = Riggle::Animation.new(name: "move", channels: [channel])

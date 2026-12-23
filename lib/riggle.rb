@@ -633,8 +633,8 @@ module Riggle
         definition = reference.call(accessors, index, "accessor")
         view = view_at.call(definition["bufferView"]) if definition.key?("bufferView")
         count = definition["count"]
-        components = COMPONENTS.fetch(definition["type"])
-        format = FORMATS.fetch(definition["componentType"])
+        components = COMPONENTS.fetch(definition["type"]) { |type| raise ArgumentError, "invalid glTF accessor type: #{type.inspect}" }
+        format = FORMATS.fetch(definition["componentType"]) { |type| raise ArgumentError, "invalid glTF accessor component type: #{type.inspect}" }
         item_size = format_size(format) * components
         read_values = lambda do |buffer_view, byte_offset, value_count, value_format, value_size, value_components|
           raw = buffers.fetch(buffer_view.fetch("buffer"))
@@ -716,19 +716,34 @@ module Riggle
         primitives = mesh.fetch("primitives").map do |primitive|
           raise UnsupportedError, "only TRIANGLES glTF primitives are supported" unless (primitive["mode"] || 4) == 4
           attributes = primitive.fetch("attributes")
-          position_values = access.call(attributes.fetch("POSITION"))
-          colors = attributes["COLOR_0"] && access.call(attributes["COLOR_0"]).map do |value|
-            value = [value] unless value.is_a?(Array)
-            Color.new(r: value[0], g: value[1], b: value[2], a: value.fetch(3, 1.0))
+          raise ArgumentError, "glTF primitive has no POSITION attribute" unless attributes["POSITION"]
+
+          vertex_count = reference.call(accessors, attributes["POSITION"], "accessor")["count"]
+          attribute = lambda do |name, *types|
+            next unless attributes[name]
+
+            definition = reference.call(accessors, attributes[name], "accessor")
+            raise ArgumentError, "invalid glTF #{name} accessor type: #{definition["type"]}" unless types.include?(definition["type"])
+            raise ArgumentError, "glTF #{name} count does not match POSITION" unless definition["count"] == vertex_count
+
+            access.call(attributes[name])
           end
+          position_values = attribute.call("POSITION", "VEC3")
+          influences = lambda do |name|
+            sets = attributes.keys.grep(/\A#{name}_\d+\z/).sort_by { |key| key[/\d+/].to_i }.map { |key| attribute.call(key, "VEC4") }
+            sets.length < 2 ? sets.first : sets.transpose.map { |values| values.flatten(1) }
+          end
+          colors = attribute.call("COLOR_0", "VEC3", "VEC4")&.map { |value| Color.new(r: value[0], g: value[1], b: value[2], a: value.fetch(3, 1.0)) }
+          indices = primitive["indices"] ? access.call(primitive["indices"]) : (0...position_values.length).to_a
+          raise ArgumentError, "glTF vertex index is out of range" unless indices.all? { |index| index.is_a?(Integer) && index < position_values.length }
           Primitive.new(
             positions: position_values.map { |v| Vec3.new(x: v[0], y: v[1], z: v[2]) },
-            normals: attributes["NORMAL"] && access.call(attributes["NORMAL"]).map { |v| Vec3.new(x: v[0], y: v[1], z: v[2]) },
-            uvs: attributes["TEXCOORD_0"] && access.call(attributes["TEXCOORD_0"]).map { |v| Vec2.new(x: v[0], y: v[1]) },
+            normals: attribute.call("NORMAL", "VEC3")&.map { |v| Vec3.new(x: v[0], y: v[1], z: v[2]) },
+            uvs: attribute.call("TEXCOORD_0", "VEC2")&.map { |v| Vec2.new(x: v[0], y: v[1]) },
             colors: colors,
-            joints: attributes["JOINTS_0"] && access.call(attributes["JOINTS_0"]),
-            weights: attributes["WEIGHTS_0"] && access.call(attributes["WEIGHTS_0"]),
-            indices: primitive["indices"] ? access.call(primitive["indices"]) : (0...position_values.length).to_a,
+            joints: influences.call("JOINTS"),
+            weights: influences.call("WEIGHTS"),
+            indices: indices,
             material: primitive.key?("material") ? reference.call(materials, primitive["material"], "material") : nil
           )
         end
