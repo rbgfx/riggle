@@ -79,9 +79,15 @@ module Riggle
     end
 
     def transform(point)
-      values = [point.x, point.y, point.z, 1.0]
-      result = (0...4).map { |row| (0...4).sum { |column| self[row, column] * values[column] } }
-      Vec3.new(x: result[0] / result[3], y: result[1] / result[3], z: result[2] / result[3])
+      x, y, z = point.x, point.y, point.z
+      m = @values
+      # Array#sum compensates rounding, which plain addition would not.
+      w = [m[12] * x, m[13] * y, m[14] * z, m[15]].sum
+      Vec3.new(
+        x: [m[0] * x, m[1] * y, m[2] * z, m[3]].sum / w,
+        y: [m[4] * x, m[5] * y, m[6] * z, m[7]].sum / w,
+        z: [m[8] * x, m[9] * y, m[10] * z, m[11]].sum / w
+      )
     end
 
     def self.trs(translation, rotation, scale)
