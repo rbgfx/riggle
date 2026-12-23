@@ -9,6 +9,8 @@
 - Smooth generated OBJ normals across UV, normal, and material seams, including with `normals: :force_smooth`.
 - Read OBJ and MTL files that contain Latin-1 bytes or a byte order mark.
 - Keep MTL opacity set before `Kd`, read `Tr`, `Ke`, and several `mtllib` files, and skip `map_Kd` options.
+- Load glTF buffers and images with percent-encoded URIs or below a symlinked directory.
+- Load glTF files with missing images when `load_images: false`, and textures without a source.
 
 ## [0.1.2] - 2026-09-26
 

@@ -186,6 +186,49 @@ RSpec.describe Riggle do
     end
   end
 
+  it "loads percent-encoded glTF files through a symlinked base directory" do
+    Dir.mktmpdir do |directory|
+      real = File.join(directory, "real")
+      link = File.join(directory, "link")
+      Dir.mkdir(real)
+      File.symlink(real, link)
+      File.binwrite(File.join(real, "caf\u00e9 1.bin"), "data")
+      File.binwrite(File.join(real, "base color.png"), "")
+      path = File.join(link, "scene.gltf")
+      File.write(path, JSON.generate("asset" => { "version" => "2.0" }, "images" => [{ "uri" => "base%20color.png" }], "textures" => [{ "source" => 0 }],
+                                     "materials" => [{ "pbrMetallicRoughness" => { "baseColorTexture" => { "index" => 0 } } }],
+                                     "buffers" => [{ "uri" => "caf%C3%A9%201.bin", "byteLength" => 4 }]))
+
+      texture = Riggle.load(path, load_images: false).materials.first.base_color_texture
+      expect(texture.path).to eq(File.join(link, "base color.png"))
+    end
+  end
+
+  it "rejects encoded paths and links that leave the glTF base directory" do
+    Dir.mktmpdir do |directory|
+      base = File.join(directory, "base")
+      Dir.mkdir(base)
+      File.binwrite(File.join(directory, "secret.bin"), "data")
+      File.symlink(File.join(directory, "secret.bin"), File.join(base, "link.bin"))
+      path = File.join(base, "scene.gltf")
+      ["..%2Fsecret.bin", "%2e%2e/secret.bin", "link.bin"].each do |uri|
+        File.write(path, JSON.generate("asset" => { "version" => "2.0" }, "buffers" => [{ "uri" => uri, "byteLength" => 4 }]))
+        expect { Riggle.load(path) }.to raise_error(ArgumentError, /buffer escapes base_dir/)
+      end
+    end
+  end
+
+  it "loads geometry without reading missing images or textures without a source" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "scene.gltf")
+      File.write(path, JSON.generate("asset" => { "version" => "2.0" }, "images" => [{ "uri" => "missing.png" }], "textures" => [{ "source" => 0 }, {}],
+                                     "materials" => [0, 1].map { |index| { "pbrMetallicRoughness" => { "baseColorTexture" => { "index" => index } } } }))
+
+      textures = Riggle.load(path, load_images: false).materials.map(&:base_color_texture)
+      expect(textures.map { |texture| texture&.path }).to eq([File.join(directory, "missing.png"), nil])
+    end
+  end
+
   it "interpolates animation channels and normalizes rotations" do
     channel = Riggle::Channel.new(node_index: 0, path: :translation, times: [0.0, 1.0], values: [[0.0, 0.0, 0.0], [2.0, 0.0, 0.0]])
     animation = Riggle::Animation.new(name: "move", channels: [channel])

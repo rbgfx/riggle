@@ -680,11 +680,7 @@ module Riggle
       image_refs = json.fetch("images", []).map do |image|
         uri = image["uri"]
         path = if uri && !uri.start_with?("data:")
-          expanded = File.expand_path(uri, base_dir)
-          root = File.realpath(base_dir) + File::SEPARATOR
-          raise ArgumentError, "image escapes base_dir" unless expanded.start_with?(root)
-          raise ArgumentError, "image escapes base_dir" unless File.realpath(expanded).start_with?(root)
-          expanded
+          resolve_uri(uri, base_dir, "image")
         end
         bytes = if load_images && uri&.start_with?("data:")
           raise UnsupportedError, "unsupported glTF image URI" unless uri.match?(/\Adata:[^,]*;base64,/)
@@ -710,7 +706,7 @@ module Riggle
           end
         end
       end
-      textures = json.fetch("textures", []).map { |texture| reference.call(image_refs, texture["source"], "image") }
+      textures = json.fetch("textures", []).map { |texture| texture.key?("source") ? reference.call(image_refs, texture["source"], "image") : nil }
       materials = json.fetch("materials", []).map do |material|
         pbr = material["pbrMetallicRoughness"] || {}
         texture = pbr["baseColorTexture"] && reference.call(textures, pbr["baseColorTexture"]["index"], "texture")
@@ -822,15 +818,26 @@ module Riggle
         raise UnsupportedError, "unsupported glTF data URI" unless uri.match?(/\Adata:[^,]*;base64,/)
         uri.split(",", 2).last.unpack1("m0")
       else
-        path = File.expand_path(uri, base_dir)
-        raise ArgumentError, "buffer escapes base_dir" unless path.start_with?(File.expand_path(base_dir) + File::SEPARATOR)
-        raise ArgumentError, "buffer escapes base_dir" unless File.realpath(path).start_with?(File.realpath(base_dir) + File::SEPARATOR)
-        File.binread(path)
+        File.binread(resolve_uri(uri, base_dir, "buffer"))
       end
       raise ArgumentError, "glTF buffer is truncated" if data.bytesize < definition.fetch("byteLength")
       data
     end
     private_class_method :buffer_data
+
+    def resolve_uri(uri, base_dir, kind)
+      path = File.expand_path(uri, base_dir)
+      unless File.exist?(path)
+        decoded = uri.b.gsub(/%\h\h/) { |code| code[1, 2].hex.chr }.force_encoding(Encoding::UTF_8)
+        path = File.expand_path(decoded, base_dir)
+      end
+      inside = path.start_with?(File.expand_path(base_dir) + File::SEPARATOR) &&
+               (!File.exist?(path) || File.realpath(path).start_with?(File.realpath(base_dir) + File::SEPARATOR))
+      raise ArgumentError, "#{kind} escapes base_dir" unless inside
+
+      path
+    end
+    private_class_method :resolve_uri
 
     def format_size(format)
       { "c" => 1, "C" => 1, "s<" => 2, "S<" => 2, "L<" => 4, "e" => 4 }.fetch(format)
