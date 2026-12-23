@@ -130,6 +130,7 @@ module Riggle
   end
   Mesh = Struct.new(:name, :primitives, :weights, keyword_init: true)
   Node = Struct.new(:name, :children, :mesh, :translation, :rotation, :scale, :matrix, :skin, :weights, keyword_init: true)
+  SubScene = Struct.new(:name, :nodes, keyword_init: true)
   Skin = Struct.new(:joints, :inverse_bind_matrices, :skeleton, keyword_init: true)
 
   class Channel
@@ -454,14 +455,31 @@ module Riggle
   end
 
   class Scene
-    attr_reader :meshes, :nodes, :materials, :animations, :skins
+    attr_reader :meshes, :nodes, :materials, :animations, :skins, :scenes, :default_scene
 
-    def initialize(meshes: [], nodes: [], materials: [], animations: [], skins: [])
+    def initialize(meshes: [], nodes: [], materials: [], animations: [], skins: [], scenes: [], default_scene: scenes.first)
       @meshes = meshes
       @nodes = nodes
       @materials = materials
       @animations = animations
       @skins = skins
+      @scenes = scenes
+      @default_scene = default_scene
+    end
+
+    def each_mesh(sub_scene = default_scene)
+      return enum_for(:each_mesh, sub_scene) unless block_given?
+
+      @meshes.each { |mesh| yield mesh, Mat4.identity, nil } if @nodes.empty?
+      matrices = world_matrices
+      pending = (sub_scene ? sub_scene.nodes : @nodes.each_index.to_a - @nodes.flat_map { |node| node.children.to_a }).reverse
+      until pending.empty?
+        index = pending.pop
+        node = @nodes[index]
+        yield node.mesh, node.skin ? Mat4.identity : matrices[index], node if node.mesh
+        pending.concat(node.children.to_a.reverse)
+      end
+      self
     end
 
     def world_matrix(node)
@@ -887,7 +905,11 @@ module Riggle
         end
         Animation.new(name: animation["name"], channels: channels)
       end
-      Scene.new(meshes: meshes, nodes: nodes, materials: materials, animations: animations, skins: skins)
+      scenes = json.fetch("scenes", []).map do |scene|
+        SubScene.new(name: scene["name"], nodes: scene.fetch("nodes", []).each { |index| reference.call(nodes, index, "node") })
+      end
+      default_scene = json.key?("scene") ? reference.call(scenes, json["scene"], "scene") : scenes.first
+      Scene.new(meshes: meshes, nodes: nodes, materials: materials, animations: animations, skins: skins, scenes: scenes, default_scene: default_scene)
     end
 
     def document(path)

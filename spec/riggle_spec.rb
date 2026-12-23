@@ -589,6 +589,43 @@ RSpec.describe Riggle do
     expect(scene.world_matrices.map { |matrix| matrix[0, 3] }).to eq([11.0, 10.0, 10.0])
   end
 
+  it "visits the placed meshes of one scene" do
+    document = {
+      "asset" => { "version" => "2.0" },
+      "meshes" => %w[day lamp moon body].map { |name| { "name" => name, "primitives" => [] } },
+      "nodes" => [
+        { "mesh" => 0 },
+        { "translation" => [5, 0, 0], "children" => [2, 3] },
+        { "mesh" => 1, "translation" => [1, 0, 0], "children" => [4] },
+        { "mesh" => 2 },
+        { "mesh" => 3, "skin" => 0, "translation" => [9, 0, 0] }
+      ],
+      "skins" => [{ "joints" => [1] }],
+      "scenes" => [{ "name" => "day", "nodes" => [0] }, { "name" => "night", "nodes" => [1] }, { "name" => "empty" }],
+      "scene" => 1
+    }
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "scenes.gltf")
+      File.write(path, JSON.generate(document))
+      scene = Riggle.load(path)
+      placed = ->(*arguments) { scene.each_mesh(*arguments).map { |mesh, matrix, node| [mesh.name, matrix[0, 3], scene.nodes.index { |other| other.equal?(node) }] } }
+
+      expect(scene.default_scene.name).to eq("night")
+      expect(placed.call).to eq([["lamp", 6.0, 2], ["body", 0.0, 4], ["moon", 5.0, 3]])
+      expect(placed.call(scene.scenes[0])).to eq([["day", 0.0, 0]])
+      expect(placed.call(scene.scenes[2])).to eq([])
+
+      File.write(path, JSON.generate(document.reject { |key,| %w[scene scenes].include?(key) }))
+      expect(Riggle.load(path).each_mesh.map { |mesh,| mesh.name }).to eq(%w[day lamp body moon])
+
+      File.write(path, JSON.generate(document.merge("scene" => 3)))
+      expect { Riggle.load(path) }.to raise_error(ArgumentError, /scene index/)
+
+      File.write(path.sub("gltf", "obj"), "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+      expect(Riggle.load(path.sub("gltf", "obj")).each_mesh.map { |mesh, matrix, node| [mesh.name, matrix.values, node] }).to eq([["scenes.obj", Riggle::Mat4.identity.values, nil]])
+    end
+  end
+
   it "transposes glTF column-major node matrices before transforming points" do
     path = File.join(Dir.tmpdir, "riggle-matrix.gltf")
     File.write(path, JSON.generate("asset" => { "version" => "2.0" }, "nodes" => [{ "matrix" => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 3, 4, 5, 1] }]))

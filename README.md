@@ -19,7 +19,7 @@ Riggle turns common 3D asset files into small Ruby scene objects: meshes, primit
 
 - OBJ loading with fan triangulation and negative indices.
 - glTF JSON and GLB loading, including data URI buffers and accessors.
-- Node transforms, materials, animation channels, and scene traversal.
+- Node transforms, materials, animation channels, and multiple scenes.
 - Linear blend skinning (LBS) and dual quaternion skinning (DQS).
 - Morph targets with animated weights.
 - An optional RBGL adapter for vertex and index buffers.
@@ -60,6 +60,23 @@ scene = Riggle.load("model.obj", normals: :smooth)
 primitive = scene.meshes.first.primitives.first
 puts primitive.positions.length
 ~~~
+
+Place every mesh of a model in the world. This works the same for OBJ and glTF
+files:
+
+~~~ruby
+Riggle.load("room.glb").each_mesh do |mesh, matrix, node|
+  mesh.primitives.each do |primitive|
+    positions = primitive.positions.map { |position| matrix.transform(position) }
+  end
+end
+~~~
+
+A glTF file can hold several scenes. `each_mesh` visits the default one. Pass an
+entry of `scene.scenes` to visit another, such as
+`scene.each_mesh(scene.scenes.last)`. The matrix of a skinned mesh is the
+identity, because skinning already returns world positions. `node` is `nil` for
+OBJ files.
 
 `normals: :smooth` generates normals only where the file has none, and works for
 OBJ and glTF files. Use `:force_smooth` to replace existing normals, or `:flat`
