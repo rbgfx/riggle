@@ -559,6 +559,17 @@ RSpec.describe Riggle do
     expect(primitive.normals.map(&:to_a)).to eq([[0.0, 0.0, 1.0]] * 4)
   end
 
+  it "tells relative OBJ indices apart and shares equal corners" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "relative.obj")
+      File.write(path, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf -3 -2 -1\nv 0 0 5\nf -3 -2 -1\nf 1/ 2// 3\n")
+      primitive = Riggle.load(path).meshes.first.primitives.first
+
+      expect(primitive.indices).to eq([0, 1, 2, 1, 2, 3, 0, 1, 2])
+      expect(primitive.positions.map(&:to_a)).to eq([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 5]])
+    end
+  end
+
   it "reads OBJ and MTL files that are not UTF-8 or start with a byte order mark" do
     Dir.mktmpdir do |directory|
       path = File.join(directory, "model.obj")

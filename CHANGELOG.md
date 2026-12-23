@@ -18,6 +18,7 @@
 - Add `Scene#world_matrices`, and treat omitted node translations, rotations, and scales as identity.
 - Speed up linear blend and dual quaternion skinning without changing the results.
 - Load glTF accessors and OBJ faces faster.
+- Load OBJ files about 20% faster.
 - Load glTF triangle strips and fans, and files that require `KHR_mesh_quantization`, which previously failed.
 - Accept `normals: :smooth`, `:force_smooth`, and `:flat` for glTF files, as for OBJ files.
 - Add `Scene#each_mesh` to visit the placed meshes of the default glTF scene, and `Scene#scenes` and `Scene#default_scene` to pick another one.

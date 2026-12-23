@@ -613,17 +613,15 @@ module Riggle
     module_function
 
     def load(path, normals: :keep, triangulate: true, base_dir: File.dirname(path))
-      lines = Riggle.read_text(path).gsub(/\\\r?\n/, "").lines
+      text = Riggle.read_text(path)
+      text = text.gsub(/\\\r?\n/, "") if text.include?("\\")
       positions = []
       uvs = []
       normal_values = []
-      groups = Hash.new { |hash, key| hash[key] = { vertices: {}, positions: [], uvs: [], normals: [], indices: [], faces: [] } }
+      groups = Hash.new { |hash, key| hash[key] = { tokens: {}, vertices: {}, positions: [], uvs: [], normals: [], indices: [], faces: [] } }
       material_name = "default"
       materials = {}
-      corners = {}
-      lines.each do |line|
-        line = line.strip
-        next if line.empty? || line.start_with?("#")
+      text.each_line do |line|
         fields = line.split
         case fields.shift
         when "v" then positions << Vec3.new(x: fields[0].to_f, y: fields[1].to_f, z: fields[2].to_f)
@@ -636,28 +634,30 @@ module Riggle
           files.each { |file| materials.merge!(MTL.load(file)) if File.file?(file) }
         when "f"
           raise ArgumentError, "OBJ face needs at least three vertices" if fields.length < 3
+          group = groups[material_name]
+          tokens = group[:tokens]
           face = fields.map do |token|
-            corners[token] || parse_vertex(token, positions.length, uvs.length, normal_values.length).tap { |corner| corners[token] = corner unless token.include?("-") }
+            tokens[token] || begin
+              key = parse_vertex(token, positions.length, uvs.length, normal_values.length)
+              index = group[:vertices][key] ||= begin
+                group[:positions] << positions[key[0]]
+                group[:uvs] << (key[1] && uvs[key[1]])
+                group[:normals] << (key[2] && normal_values[key[2]])
+                group[:vertices].length
+              end
+              # A negative index counts from the vertices read so far, so its meaning changes.
+              tokens[token] = index unless token.include?("-")
+              index
+            end
           end
           triangles = if triangulate && face.length > 3
             (1...face.length - 1).map { |index| [face[0], face[index], face[index + 1]] }
           else
             [face]
           end
-          group = groups[material_name]
           triangles.each do |triangle|
-            group[:faces] << triangle.map do |key|
-              index = group[:vertices][key]
-              unless index
-                index = group[:vertices].length
-                group[:vertices][key] = index
-                group[:positions] << positions[key[0]]
-                group[:uvs] << (key[1] && uvs[key[1]])
-                group[:normals] << (key[2] && normal_values[key[2]])
-              end
-              group[:indices] << index
-              index
-            end
+            group[:faces] << triangle
+            group[:indices].concat(triangle)
           end
         end
       end
