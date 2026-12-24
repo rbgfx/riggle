@@ -677,19 +677,28 @@ module Riggle
 
     # Each part is [positions, keys, faces]. Corners with equal keys share a normal.
     def smooth(parts)
-      normals = Hash.new { |hash, key| hash[key] = Vec3.new(x: 0, y: 0, z: 0) }
+      sums = Hash.new { |hash, key| hash[key] = [0.0, 0.0, 0.0] }
       parts.each do |positions, keys, faces|
+        corners = keys.map { |key| sums[key] }
         faces.each do |face|
-          normal = face_normal(positions.values_at(*face))
-          face.each { |index| normals[keys[index]] += normal }
+          x, y, z = face_normal(positions, face)
+          face.each do |index|
+            sum = corners[index]
+            sum[0] += x
+            sum[1] += y
+            sum[2] += z
+          end
         end
       end
-      normals.transform_values!(&:normalize)
+      sums.transform_values! { |x, y, z| Vec3.new(x: x, y: y, z: z).normalize }
     end
 
     def flat(primitive, faces)
       order = primitive.indices
-      primitive.normals = faces.flat_map { |face| [face_normal(primitive.positions.values_at(*face)).normalize] * face.length }
+      primitive.normals = faces.flat_map do |face|
+        x, y, z = face_normal(primitive.positions, face)
+        [Vec3.new(x: x, y: y, z: z).normalize] * face.length
+      end
       %i[positions uvs colors joints weights].each do |name|
         values = primitive[name]
         primitive[name] = order.map { |index| values[index] } if values
@@ -699,9 +708,21 @@ module Riggle
       primitive
     end
 
-    def face_normal(points)
-      first = points[0]
-      points.drop(1).each_cons(2).map { |second, third| (second - first).cross(third - first) }.reduce(:+)
+    def face_normal(positions, face)
+      first = positions[face[0]]
+      ax, ay, az = first.x, first.y, first.z
+      x = y = z = 0.0
+      corner = 1
+      while corner < face.length - 1
+        second, third = positions[face[corner]], positions[face[corner + 1]]
+        bx, by, bz = second.x - ax, second.y - ay, second.z - az
+        cx, cy, cz = third.x - ax, third.y - ay, third.z - az
+        x += by * cz - bz * cy
+        y += bz * cx - bx * cz
+        z += bx * cy - by * cx
+        corner += 1
+      end
+      [x, y, z]
     end
     private_class_method :face_normal
   end
