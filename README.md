@@ -118,6 +118,10 @@ projection = Larb::Mat4.perspective(camera.fov, camera.aspect || 16.0 / 9, camer
 perspective camera in radians. An orthographic camera has a `width` and a `height`
 instead. `aspect` and `far` are `nil` when the file leaves them open.
 
+Riggle does not decode geometry with Draco or meshopt compression. Loading such a file
+raises `Riggle::UnsupportedError` with the name of the extension. Export the file again
+without compression.
+
 `primitive.mode` is `:triangles`, `:lines`, or `:points`, and says how to read
 `primitive.indices`. glTF files can mix them. OBJ files hold only `:triangles`.
 Texture coordinates start at the top left of the image for both formats, as in
@@ -168,7 +172,10 @@ Use `scene.world_matrices` to place every node; it returns one matrix per entry 
 
 A glTF material has `base_color_factor`, `metallic`, `roughness`, and `emissive`,
 which includes `KHR_materials_emissive_strength`. `metallic_roughness_texture` and
-`emissive_texture` are set when an image refines those values. The texture of a
+`emissive_texture` are set when an image refines those values. `double_sided` asks for
+both sides of each face, `unlit` for the base color without lighting
+(`KHR_materials_unlit`), and `alpha_mode` `"MASK"` hides what has less alpha than
+`alpha_cutoff`. The texture of a
 glTF material is a `Tessel::Image` in
 `base_color_texture.image`. `primitive.uvs` already includes the offset, rotation,
 and scale of `KHR_texture_transform`, so you can sample the image with them

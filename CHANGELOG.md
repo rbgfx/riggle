@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+- Read `unlit`, `double_sided`, and `alpha_cutoff` of glTF materials. Files that require `KHR_materials_unlit` failed to load.
+- Name the extension when a glTF file holds its geometry only with Draco or meshopt compression but does not list the extension as required. Draco meshes loaded with every vertex at the origin.
+
 ## [0.2.0] - 2026-12-24
 
 Textured OBJ models are no longer upside down. If your code flips the `v` texture coordinate of OBJ files, for example with `1 - v`, remove that when you upgrade.

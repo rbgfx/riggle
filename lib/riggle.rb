@@ -126,7 +126,7 @@ module Riggle
     end
   end
 
-  Material = Struct.new(:name, :base_color_factor, :base_color_texture, :emissive, :alpha_mode, :metallic, :roughness, :metallic_roughness_texture, :emissive_texture, keyword_init: true)
+  Material = Struct.new(:name, :base_color_factor, :base_color_texture, :emissive, :alpha_mode, :metallic, :roughness, :metallic_roughness_texture, :emissive_texture, :alpha_cutoff, :double_sided, :unlit, keyword_init: true)
   TextureRef = Struct.new(:path, :image, keyword_init: true)
   MorphTarget = Struct.new(:positions, :normals, keyword_init: true)
   Primitive = Struct.new(:positions, :normals, :uvs, :colors, :indices, :material, :joints, :weights, :targets, :mode, keyword_init: true) do
@@ -828,7 +828,7 @@ module Riggle
     module_function
 
     COMPONENTS = { "SCALAR" => 1, "VEC2" => 2, "VEC3" => 3, "VEC4" => 4, "MAT2" => 4, "MAT3" => 9, "MAT4" => 16 }.freeze
-    EXTENSIONS = %w[KHR_materials_emissive_strength KHR_mesh_quantization KHR_texture_transform].freeze
+    EXTENSIONS = %w[KHR_materials_emissive_strength KHR_materials_unlit KHR_mesh_quantization KHR_texture_transform].freeze
     MODES = %i[points lines lines lines triangles triangles triangles].each_with_index.to_h { |mode, index| [index, mode] }.freeze
     IMAGE_TYPES = { /\A\xFF\xD8\xFF/n => "JPEG", /\ARIFF.{4}WEBP/mn => "WebP", /\A\xABKTX/n => "KTX" }.freeze
     FORMATS = { 5120 => "c", 5121 => "C", 5122 => "s<", 5123 => "S<", 5125 => "L<", 5126 => "e" }.freeze
@@ -952,7 +952,10 @@ module Riggle
           metallic_roughness_texture: texture.call(pbr["metallicRoughnessTexture"]),
           emissive: strength ? emissive.map { |value| value * strength } : emissive,
           emissive_texture: texture.call(material["emissiveTexture"]),
-          alpha_mode: material["alphaMode"] || "OPAQUE"
+          alpha_mode: material["alphaMode"] || "OPAQUE",
+          alpha_cutoff: material["alphaCutoff"] || 0.5,
+          double_sided: material["doubleSided"] || false,
+          unlit: material.dig("extensions", "KHR_materials_unlit") ? true : false
         )
       end
       meshes = json.fetch("meshes", []).map do |mesh|
@@ -962,7 +965,12 @@ module Riggle
           attributes = primitive.fetch("attributes")
           raise ArgumentError, "glTF primitive has no POSITION attribute" unless attributes["POSITION"]
 
-          vertex_count = reference.call(accessors, attributes["POSITION"], "accessor")["count"]
+          position = reference.call(accessors, attributes["POSITION"], "accessor")
+          if primitive.dig("extensions", "KHR_draco_mesh_compression") && !position.key?("bufferView")
+            raise UnsupportedError, "glTF primitive is only stored with KHR_draco_mesh_compression, which is not supported"
+          end
+
+          vertex_count = position["count"]
           attribute = lambda do |name, *types, from: attributes|
             next unless from[name]
 
@@ -1147,6 +1155,9 @@ module Riggle
 
     def buffer_data(definition, binary, base_dir)
       uri = definition["uri"]
+      compression = definition["extensions"]&.find { |_name, options| options["fallback"] }&.first unless uri
+      raise UnsupportedError, "glTF buffer is only stored with #{compression}, which is not supported" if compression
+
       data = if uri.nil?
         binary || (raise ArgumentError, "glTF buffer has no data")
       elsif uri.start_with?("data:")

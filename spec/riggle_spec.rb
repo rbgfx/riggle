@@ -900,6 +900,41 @@ RSpec.describe Riggle do
     end
   end
 
+  it "tells unlit, double-sided, and masked glTF materials apart" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "materials.gltf")
+      sign = { "doubleSided" => true, "alphaMode" => "MASK", "alphaCutoff" => 0.3, "extensions" => { "KHR_materials_unlit" => {} } }
+      File.write(path, JSON.generate("asset" => { "version" => "2.0" }, "extensionsRequired" => ["KHR_materials_unlit"], "materials" => [sign, {}]))
+      materials = Riggle.load(path).materials
+
+      expect(materials.map(&:unlit)).to eq([true, false])
+      expect(materials.map(&:double_sided)).to eq([true, false])
+      expect(materials.map(&:alpha_cutoff)).to eq([0.3, 0.5])
+    end
+  end
+
+  it "names the compression of glTF geometry that has no plain copy" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "model.gltf")
+      bytes = [0, 0, 0, 1, 0, 0, 0, 1, 0].pack("e*")
+      stored = { "uri" => "data:application/octet-stream;base64,#{[bytes].pack("m0")}", "byteLength" => 36 }
+      load = lambda do |buffer, accessor|
+        File.write(path, JSON.generate(
+          "asset" => { "version" => "2.0" }, "buffers" => [buffer], "bufferViews" => [{ "buffer" => 0, "byteLength" => 36 }],
+          "accessors" => [{ "componentType" => 5126, "count" => 3, "type" => "VEC3" }.merge(accessor)],
+          "meshes" => [{ "primitives" => [{ "attributes" => { "POSITION" => 0 }, "extensions" => { "KHR_draco_mesh_compression" => { "bufferView" => 0 } } }] }]
+        ))
+        Riggle.load(path).meshes.first.primitives.first.positions.map(&:to_a)
+      end
+
+      expect { load.call(stored, {}) }.to raise_error(Riggle::UnsupportedError, /KHR_draco_mesh_compression/)
+      expect(load.call(stored, "bufferView" => 0)).to eq([[0, 0, 0], [1, 0, 0], [0, 1, 0]])
+      fallback = { "byteLength" => 36, "extensions" => { "EXT_meshopt_compression" => { "fallback" => true } } }
+      expect { load.call(fallback, "bufferView" => 0) }.to raise_error(Riggle::UnsupportedError, /EXT_meshopt_compression/)
+      expect(load.call(fallback.merge(stored), "bufferView" => 0)).to eq([[0, 0, 0], [1, 0, 0], [0, 1, 0]])
+    end
+  end
+
   it "transposes glTF column-major node matrices before transforming points" do
     path = File.join(Dir.tmpdir, "riggle-matrix.gltf")
     File.write(path, JSON.generate("asset" => { "version" => "2.0" }, "nodes" => [{ "matrix" => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 3, 4, 5, 1] }]))
