@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Read `unlit`, `double_sided`, and `alpha_cutoff` of glTF materials. Files that require `KHR_materials_unlit` failed to load.
+- Read the vertex colors of OBJ files that have six numbers per vertex into `Primitive#colors`.
 - Name the extension when a glTF file holds its geometry only with Draco or meshopt compression but does not list the extension as required. Draco meshes loaded with every vertex at the origin.
 
 ## [0.2.0] - 2026-12-24

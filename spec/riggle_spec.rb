@@ -935,6 +935,19 @@ RSpec.describe Riggle do
     end
   end
 
+  it "reads the vertex colors of OBJ files" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "scan.obj")
+      File.write(path, "v 0 0 0 1 0 0\nv 1 0 0 0 1 0\nv 0 1 0 0 0 0.5\nv 5 5 5 1\nusemtl a\nf 3 1 2\nusemtl b\nf 4 4 4\n")
+      colored, plain = Riggle.load(path).meshes.first.primitives
+
+      expect(colored.colors.map(&:to_a)).to eq([[0, 0, 0.5, 1], [1, 0, 0, 1], [0, 1, 0, 1]])
+      expect(plain.colors).to be_nil
+      flat = Riggle.load(path, normals: :flat).meshes.first.primitives.first
+      expect(flat.colors.map(&:to_a)).to eq(colored.colors.map(&:to_a))
+    end
+  end
+
   it "transposes glTF column-major node matrices before transforming points" do
     path = File.join(Dir.tmpdir, "riggle-matrix.gltf")
     File.write(path, JSON.generate("asset" => { "version" => "2.0" }, "nodes" => [{ "matrix" => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 3, 4, 5, 1] }]))

@@ -714,15 +714,18 @@ module Riggle
       text = Riggle.read_text(path)
       text = text.gsub(/\\\r?\n/, "") if text.include?("\\")
       positions = []
+      colors = {}
       uvs = []
       normal_values = []
-      groups = Hash.new { |hash, key| hash[key] = { tokens: {}, vertices: {}, positions: [], uvs: [], normals: [], indices: [], faces: [] } }
+      groups = Hash.new { |hash, key| hash[key] = { tokens: {}, vertices: {}, positions: [], colors: [], uvs: [], normals: [], indices: [], faces: [] } }
       material_name = "default"
       materials = {}
       text.each_line do |line|
         fields = line.split
         case fields.shift
-        when "v" then positions << Vec3.new(x: fields[0].to_f, y: fields[1].to_f, z: fields[2].to_f)
+        when "v"
+          colors[positions.length] = Color.new(r: fields[3].to_f, g: fields[4].to_f, b: fields[5].to_f, a: 1.0) if fields.length >= 6
+          positions << Vec3.new(x: fields[0].to_f, y: fields[1].to_f, z: fields[2].to_f)
         when "vt" then uvs << Vec2.new(x: fields[0].to_f, y: 1.0 - fields[1].to_f)
         when "vn" then normal_values << Vec3.new(x: fields[0].to_f, y: fields[1].to_f, z: fields[2].to_f)
         when "usemtl" then material_name = fields.join(" ")
@@ -739,6 +742,7 @@ module Riggle
               key = parse_vertex(token, positions.length, uvs.length, normal_values.length)
               index = group[:vertices][key] ||= begin
                 group[:positions] << positions[key[0]]
+                group[:colors] << colors[key[0]]
                 group[:uvs] << (key[1] && uvs[key[1]])
                 group[:normals] << (key[2] && normal_values[key[2]])
                 group[:vertices].length
@@ -761,7 +765,7 @@ module Riggle
       end
       smooth = Normals.smooth(groups.values.map { |group| [group[:positions], group[:vertices].keys.map(&:first), group[:faces]] }) if %i[smooth force_smooth].include?(normals)
       primitives = groups.map do |name, group|
-        primitive = Primitive.new(positions: group[:positions], uvs: group[:uvs].compact.empty? ? nil : group[:uvs], normals: group[:normals].compact.empty? ? nil : group[:normals], indices: group[:indices], material: materials[name] || Material.new(name: name, base_color_factor: [1, 1, 1, 1]))
+        primitive = Primitive.new(positions: group[:positions], colors: group[:colors].compact.empty? ? nil : group[:colors], uvs: group[:uvs].compact.empty? ? nil : group[:uvs], normals: group[:normals].compact.empty? ? nil : group[:normals], indices: group[:indices], material: materials[name] || Material.new(name: name, base_color_factor: [1, 1, 1, 1]))
         primitive.normals = group[:vertices].keys.map { |key| smooth[key[0]] } if (normals == :smooth && primitive.normals.nil?) || normals == :force_smooth
         normals == :flat ? Normals.flat(primitive, group[:faces]) : primitive
       end

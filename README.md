@@ -118,6 +118,10 @@ projection = Larb::Mat4.perspective(camera.fov, camera.aspect || 16.0 / 9, camer
 perspective camera in radians. An orthographic camera has a `width` and a `height`
 instead. `aspect` and `far` are `nil` when the file leaves them open.
 
+`primitive.colors` holds the vertex colors, as `r`, `g`, `b`, and `a` from 0 to 1, or is
+`nil`. Riggle reads `COLOR_0` of glTF files and the three numbers after the position in
+OBJ files. Multiply them by the base color of the material.
+
 Riggle does not decode geometry with Draco or meshopt compression. Loading such a file
 raises `Riggle::UnsupportedError` with the name of the extension. Export the file again
 without compression.
