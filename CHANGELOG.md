@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.3.0] - 2026-12-25
 
 - Read `unlit`, `double_sided`, and `alpha_cutoff` of glTF materials. Files that require `KHR_materials_unlit` failed to load.
 - Read the vertex colors of OBJ files that have six numbers per vertex into `Primitive#colors`.
