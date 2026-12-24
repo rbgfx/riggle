@@ -179,7 +179,11 @@ which includes `KHR_materials_emissive_strength`. `metallic_roughness_texture` a
 `emissive_texture` are set when an image refines those values. `double_sided` asks for
 both sides of each face, `unlit` for the base color without lighting
 (`KHR_materials_unlit`), and `alpha_mode` `"MASK"` hides what has less alpha than
-`alpha_cutoff`. The texture of a
+`alpha_cutoff`. `transmission` is the part of the light that passes through, from 0 to 1
+for clear glass, and `ior` the index of refraction (`KHR_materials_transmission` and
+`KHR_materials_ior`). Of older materials that have only
+`KHR_materials_pbrSpecularGlossiness`, Riggle reads the diffuse color, its texture, and
+the glossiness, but no specular color. The texture of a
 glTF material is a `Tessel::Image` in
 `base_color_texture.image`. `primitive.uvs` already includes the offset, rotation,
 and scale of `KHR_texture_transform`, so you can sample the image with them

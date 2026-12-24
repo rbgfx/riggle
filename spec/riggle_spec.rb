@@ -913,6 +913,35 @@ RSpec.describe Riggle do
     end
   end
 
+  it "reads glass and specular-glossiness glTF materials" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "materials.gltf")
+      glass = { "extensions" => { "KHR_materials_transmission" => { "transmissionFactor" => 0.9 }, "KHR_materials_ior" => { "ior" => 1.33 } } }
+      glossy = { "diffuseFactor" => [0.2, 0.4, 0.6, 1], "diffuseTexture" => { "index" => 0, "texCoord" => 1 }, "glossinessFactor" => 0.75 }
+      old = { "extensions" => { "KHR_materials_pbrSpecularGlossiness" => glossy } }
+      both = old.merge("pbrMetallicRoughness" => { "baseColorFactor" => [1, 0, 0, 1] })
+      bytes = [0, 0, 0, 1, 0, 0, 0, 1, 0, *[0.0] * 6, *[0.5] * 6].pack("e*")
+      File.binwrite(File.join(directory, "image.png"), "")
+      File.write(path, JSON.generate(
+        "asset" => { "version" => "2.0" },
+        "extensionsRequired" => %w[KHR_materials_transmission KHR_materials_ior KHR_materials_pbrSpecularGlossiness],
+        "images" => [{ "uri" => "image.png" }], "textures" => [{ "source" => 0 }], "materials" => [glass, {}, old, both],
+        "buffers" => [{ "uri" => "data:application/octet-stream;base64,#{[bytes].pack("m0")}", "byteLength" => bytes.bytesize }],
+        "bufferViews" => [[0, 36], [36, 24], [60, 24]].map { |offset, length| { "buffer" => 0, "byteOffset" => offset, "byteLength" => length } },
+        "accessors" => %w[VEC3 VEC2 VEC2].each_with_index.map { |type, index| { "bufferView" => index, "componentType" => 5126, "count" => 3, "type" => type } },
+        "meshes" => [{ "primitives" => [{ "attributes" => { "POSITION" => 0, "TEXCOORD_0" => 1, "TEXCOORD_1" => 2 }, "material" => 2 }] }]
+      ))
+      scene = Riggle.load(path, load_images: false)
+      materials = scene.materials
+
+      expect(materials.map { |material| [material.transmission, material.ior] }).to eq([[0.9, 1.33], [0, 1.5], [0, 1.5], [0, 1.5]])
+      expect(materials[2].base_color_factor).to eq([0.2, 0.4, 0.6, 1])
+      expect([materials[2].metallic, materials[2].roughness, File.basename(materials[2].base_color_texture.path)]).to eq([0, 0.25, "image.png"])
+      expect([materials[3].base_color_factor, materials[3].base_color_texture]).to eq([[1, 0, 0, 1], nil])
+      expect(scene.meshes.first.primitives.first.uvs.map(&:to_a)).to eq([[0.5, 0.5]] * 3)
+    end
+  end
+
   it "names the compression of glTF geometry that has no plain copy" do
     Dir.mktmpdir do |directory|
       path = File.join(directory, "model.gltf")

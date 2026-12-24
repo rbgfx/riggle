@@ -126,7 +126,7 @@ module Riggle
     end
   end
 
-  Material = Struct.new(:name, :base_color_factor, :base_color_texture, :emissive, :alpha_mode, :metallic, :roughness, :metallic_roughness_texture, :emissive_texture, :alpha_cutoff, :double_sided, :unlit, keyword_init: true)
+  Material = Struct.new(:name, :base_color_factor, :base_color_texture, :emissive, :alpha_mode, :metallic, :roughness, :metallic_roughness_texture, :emissive_texture, :alpha_cutoff, :double_sided, :unlit, :transmission, :ior, keyword_init: true)
   TextureRef = Struct.new(:path, :image, keyword_init: true)
   MorphTarget = Struct.new(:positions, :normals, keyword_init: true)
   Primitive = Struct.new(:positions, :normals, :uvs, :colors, :indices, :material, :joints, :weights, :targets, :mode, keyword_init: true) do
@@ -853,7 +853,10 @@ module Riggle
     module_function
 
     COMPONENTS = { "SCALAR" => 1, "VEC2" => 2, "VEC3" => 3, "VEC4" => 4, "MAT2" => 4, "MAT3" => 9, "MAT4" => 16 }.freeze
-    EXTENSIONS = %w[KHR_materials_emissive_strength KHR_materials_unlit KHR_mesh_quantization KHR_texture_transform].freeze
+    EXTENSIONS = %w[
+      KHR_materials_emissive_strength KHR_materials_ior KHR_materials_pbrSpecularGlossiness KHR_materials_transmission
+      KHR_materials_unlit KHR_mesh_quantization KHR_texture_transform
+    ].freeze
     MODES = %i[points lines lines lines triangles triangles triangles].each_with_index.to_h { |mode, index| [index, mode] }.freeze
     IMAGE_TYPES = { /\A\xFF\xD8\xFF/n => "JPEG", /\ARIFF.{4}WEBP/mn => "WebP", /\A\xABKTX/n => "KTX" }.freeze
     FORMATS = { 5120 => "c", 5121 => "C", 5122 => "s<", 5123 => "S<", 5125 => "L<", 5126 => "e" }.freeze
@@ -964,7 +967,7 @@ module Riggle
       warn "Riggle: #{File.basename(path)}: skipped images that Tessel cannot decode: #{skipped.join(", ")}" if skipped.any?
       textures = json.fetch("textures", []).map { |texture| texture.key?("source") ? reference.call(image_refs, texture["source"], "image") : nil }
       materials = json.fetch("materials", []).map do |material|
-        pbr = material["pbrMetallicRoughness"] || {}
+        pbr = metallic_roughness(material)
         texture = ->(mapping) { mapping && reference.call(textures, mapping["index"], "texture") }
         strength = material.dig("extensions", "KHR_materials_emissive_strength", "emissiveStrength")
         emissive = material["emissiveFactor"] || [0, 0, 0]
@@ -980,7 +983,9 @@ module Riggle
           alpha_mode: material["alphaMode"] || "OPAQUE",
           alpha_cutoff: material["alphaCutoff"] || 0.5,
           double_sided: material["doubleSided"] || false,
-          unlit: material.dig("extensions", "KHR_materials_unlit") ? true : false
+          unlit: material.dig("extensions", "KHR_materials_unlit") ? true : false,
+          transmission: material.dig("extensions", "KHR_materials_transmission", "transmissionFactor") || 0.0,
+          ior: material.dig("extensions", "KHR_materials_ior", "ior") || 1.5
         )
       end
       meshes = json.fetch("meshes", []).map do |mesh|
@@ -1013,7 +1018,7 @@ module Riggle
           end
           colors = attribute.call("COLOR_0", "VEC3", "VEC4")&.map { |value| Color.new(r: value[0], g: value[1], b: value[2], a: value.fetch(3, 1.0)) }
           material = reference.call(materials, primitive["material"], "material") if primitive.key?("material")
-          mapping = material && json.dig("materials", primitive["material"], "pbrMetallicRoughness", "baseColorTexture") || {}
+          mapping = material && metallic_roughness(json["materials"][primitive["material"]])["baseColorTexture"] || {}
           transform = mapping.dig("extensions", "KHR_texture_transform") || {}
           uvs = attribute.call("TEXCOORD_#{transform["texCoord"] || mapping["texCoord"] || 0}", "VEC2")
           indices = primitive["indices"] ? access.call(primitive["indices"]) : (0...positions.length).to_a
@@ -1112,6 +1117,18 @@ module Riggle
                  aspect: lens["aspectRatio"], near: lens["znear"], far: lens["zfar"], matrix: Mat4.identity)
     end
     private_class_method :camera
+
+    # Materials that predate metallicRoughness exports keep their colors in an extension.
+    def metallic_roughness(material)
+      return material["pbrMetallicRoughness"] if material["pbrMetallicRoughness"]
+
+      glossy = material.dig("extensions", "KHR_materials_pbrSpecularGlossiness")
+      return {} unless glossy
+
+      { "baseColorFactor" => glossy["diffuseFactor"], "baseColorTexture" => glossy["diffuseTexture"],
+        "metallicFactor" => 0.0, "roughnessFactor" => 1.0 - glossy.fetch("glossinessFactor", 1.0) }
+    end
+    private_class_method :metallic_roughness
 
     # Turns counterclockwise, as the extension text and the Khronos sample renderer
     # do. The matrix printed in the extension turns the other way.
