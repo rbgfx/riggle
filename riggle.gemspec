@@ -8,7 +8,7 @@ Gem::Specification.new do |spec|
   spec.authors = ["Yudai Takada"]
   spec.email = ["t.yudai92@gmail.com"]
 
-  spec.summary = "OBJ and glTF loading for Ruby graphics"
+  spec.summary = "OBJ, glTF, STL, and PLY loading for Ruby graphics"
   spec.description = "Small scene models, materials, animation data, and mesh accessors."
   spec.homepage = "https://github.com/rbgfx/riggle"
   spec.license = "MIT"

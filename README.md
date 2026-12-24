@@ -1,6 +1,6 @@
 <h1 align="center">Riggle</h1>
 
-<p align="center">OBJ and glTF loading with CPU skinning for Ruby graphics.</p>
+<p align="center">OBJ, glTF, STL, and PLY loading with CPU skinning for Ruby graphics.</p>
 
 <p align="center">
   <a href="https://rubygems.org/gems/riggle"><img src="https://badge.fury.io/rb/riggle.svg" alt="Gem Version"></a>
@@ -19,6 +19,7 @@ Riggle turns common 3D asset files into small Ruby scene objects: meshes, primit
 
 - OBJ loading with fan triangulation and negative indices.
 - glTF JSON and GLB loading, including data URI buffers and accessors.
+- STL and PLY loading for 3D prints and scans, as text and binary.
 - Node transforms, materials, and multiple scenes.
 - Animation clips that can be blended.
 - Linear blend skinning (LBS) and dual quaternion skinning (DQS).
@@ -64,8 +65,8 @@ primitive = scene.meshes.first.primitives.first
 puts primitive.positions.length
 ~~~
 
-Get every primitive of a model in world space. This works the same for OBJ and
-glTF files:
+Get every primitive of a model in world space. This works the same for every
+format:
 
 ~~~ruby
 Riggle.load("room.glb").world_primitives.each do |primitive|
@@ -87,7 +88,7 @@ A glTF file can hold several scenes. Both methods visit the default one. Pass an
 entry of `scene.scenes` to visit another, such as
 `scene.world_primitives(scene.scenes.last)`. `each_mesh` yields the identity
 matrix for a skinned mesh, because skinning already returns world positions.
-`node` is `nil` for OBJ files.
+`node` is `nil` for OBJ, STL, and PLY files.
 
 `scene.bounds` is the axis-aligned box around those meshes in world space, with
 the current pose and morph weights. It has `min`, `max`, `center`, and the
@@ -119,21 +120,39 @@ perspective camera in radians. An orthographic camera has a `width` and a `heigh
 instead. `aspect` and `far` are `nil` when the file leaves them open.
 
 `primitive.colors` holds the vertex colors, as `r`, `g`, `b`, and `a` from 0 to 1, or is
-`nil`. Riggle reads `COLOR_0` of glTF files and the three numbers after the position in
-OBJ files. Multiply them by the base color of the material.
+`nil`. Riggle reads `COLOR_0` of glTF files, the colors of PLY files, and the three
+numbers after the position in OBJ files. Multiply them by the base color of the material.
 
 Riggle does not decode geometry with Draco or meshopt compression. Loading such a file
 raises `Riggle::UnsupportedError` with the name of the extension. Export the file again
 without compression.
 
 `primitive.mode` is `:triangles`, `:lines`, or `:points`, and says how to read
-`primitive.indices`. glTF files can mix them. OBJ files hold only `:triangles`.
-Texture coordinates start at the top left of the image for both formats, as in
+`primitive.indices`. glTF files can mix them. OBJ and STL files hold only `:triangles`.
+Texture coordinates start at the top left of the image for every format, as in
 RBGL.
 
-`normals: :smooth` generates normals only where the file has none, and works for
-OBJ and glTF files. Use `:force_smooth` to replace existing normals, or `:flat`
-for one normal per face. `:flat` gives every face its own vertices.
+`normals: :smooth` generates normals only where the file has none. Use
+`:force_smooth` to replace existing normals, or `:flat` for one normal per face.
+`:flat` gives every face its own vertices.
+
+STL and PLY files hold one mesh without a material:
+
+~~~ruby
+part = Riggle.load("part.stl", normals: :flat)
+size = part.bounds.max - part.bounds.min
+puts "#{size.to_a.join(" x ")}, #{part.meshes.first.primitives.first.indices.length / 3} triangles"
+
+scan = Riggle.load("scan.ply", normals: :smooth).meshes.first.primitives.first
+puts "#{scan.positions.length} #{scan.mode == :points ? "points" : "vertices"}, colors: #{!scan.colors.nil?}"
+~~~
+
+STL files repeat the corners of every triangle. Riggle returns equal corners as one
+vertex and leaves `normals` as `nil` unless you ask for them, because the file has none
+that the triangles do not give. From PLY files it reads the normals, the texture
+coordinates (`s` and `t`, or `u` and `v`), and the colors of the vertices. A PLY file
+without faces is a point cloud, whose `mode` is `:points`. Values that belong to a
+face, such as its color, are ignored. Triangle strips raise `Riggle::UnsupportedError`.
 
 Pose an animated glTF model before you read its primitives:
 

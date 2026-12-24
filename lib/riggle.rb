@@ -675,6 +675,20 @@ module Riggle
   module Normals
     module_function
 
+    # Applies the normals: option of a loader to primitives that share a space.
+    def shade(primitives, normals)
+      return if normals == :keep
+
+      targets = primitives.select { |primitive| primitive.mode == :triangles && !(normals == :smooth && primitive.normals) }
+      raise ArgumentError, "glTF indices do not describe whole triangles" unless targets.all? { |primitive| (primitive.indices.length % 3).zero? }
+      case normals
+      when :smooth, :force_smooth
+        shared = smooth(targets.map { |primitive| [primitive.positions, primitive.positions, primitive.indices.each_slice(3)] })
+        targets.each { |primitive| primitive.normals = primitive.positions.map { |position| shared[position] } }
+      when :flat then targets.each { |primitive| flat(primitive, primitive.indices.each_slice(3)) }
+      end
+    end
+
     # Each part is [positions, keys, faces]. Corners with equal keys share a normal.
     def smooth(parts)
       sums = Hash.new { |hash, key| hash[key] = [0.0, 0.0, 0.0] }
@@ -1037,7 +1051,7 @@ module Riggle
             material: material
           )
         end
-        shade(primitives, normals)
+        Normals.shade(primitives, normals)
         Mesh.new(name: mesh["name"], primitives: primitives, weights: mesh["weights"] || primitives.first&.targets&.map { 0.0 })
       end
       node_definitions = json.fetch("nodes", [])
@@ -1170,20 +1184,6 @@ module Riggle
     end
     private_class_method :document
 
-    def shade(primitives, normals)
-      return if normals == :keep
-
-      targets = primitives.select { |primitive| primitive.mode == :triangles && !(normals == :smooth && primitive.normals) }
-      raise ArgumentError, "glTF indices do not describe whole triangles" unless targets.all? { |primitive| (primitive.indices.length % 3).zero? }
-      case normals
-      when :smooth, :force_smooth
-        smooth = Normals.smooth(targets.map { |primitive| [primitive.positions, primitive.positions, primitive.indices.each_slice(3)] })
-        targets.each { |primitive| primitive.normals = primitive.positions.map { |position| smooth[position] } }
-      when :flat then targets.each { |primitive| Normals.flat(primitive, primitive.indices.each_slice(3)) }
-      end
-    end
-    private_class_method :shade
-
     def expand(indices, mode)
       case mode
       when 2 then [*expand(indices, 3), *indices.last, *indices.first]
@@ -1255,7 +1255,14 @@ module Riggle
   module_function
 
   def load(path, **options)
-    extension = File.extname(path).downcase
-    extension == ".obj" ? OBJ.load(path, **options) : GLTF.load(path, **options)
+    case File.extname(path).downcase
+    when ".obj" then OBJ.load(path, **options)
+    when ".stl" then STL.load(path, **options)
+    when ".ply" then PLY.load(path, **options)
+    else GLTF.load(path, **options)
+    end
   end
 end
+
+require_relative "riggle/stl"
+require_relative "riggle/ply"

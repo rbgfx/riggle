@@ -977,6 +977,159 @@ RSpec.describe Riggle do
     end
   end
 
+  describe "STL files" do
+    corners = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 0], [0, 1, 0], [0, 0, 1]]
+    text = lambda do |points|
+      facets = points.each_slice(3).map do |facet|
+        ["facet normal 0 0 0", " outer loop", *facet.map { |point| "  vertex #{point.join(" ")}" }, " endloop", "endfacet"]
+      end
+      ["solid part", *facets, "endsolid part", ""].join("\n")
+    end
+    binary = lambda do |points, header: "made by hand"|
+      [header, points.length / 3].pack("a80L<") + points.each_slice(3).map { |facet| [0, 0, 0, *facet.flatten, 0].pack("e12S<") }.join
+    end
+
+    def load_stl(data, **options)
+      Dir.mktmpdir do |directory|
+        path = File.join(directory, "part.STL")
+        File.binwrite(path, data)
+        Riggle.load(path, **options)
+      end
+    end
+
+    { "text" => text.call(corners), "text with CRLF" => text.call(corners).gsub("\n", "\r\n").upcase, "binary" => binary.call(corners),
+      "binary that starts with solid" => binary.call(corners, header: "solid part") }.each do |name, data|
+      it "loads #{name} and shares equal corners" do
+        primitive = load_stl(data).meshes.first.primitives.first
+
+        expect(primitive.positions.map(&:to_a)).to eq([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]])
+        expect(primitive.indices).to eq([0, 1, 2, 0, 2, 3])
+        expect(primitive.mode).to eq(:triangles)
+      end
+    end
+
+    it "shares corners at negative zero, which has other bytes" do
+      primitive = load_stl(binary.call([[0.0, 0, 0], [1, 0, 0], [0, 1, 0], [-0.0, 0, 0], [0, 1, 0], [0, 0, 1]])).meshes.first.primitives.first
+
+      expect(primitive.indices).to eq([0, 1, 2, 0, 2, 3])
+    end
+
+    it "generates normals" do
+      flat, smooth = %i[flat smooth].map { |normals| load_stl(binary.call(corners), normals: normals).meshes.first.primitives.first }
+
+      expect(flat.normals.map(&:to_a)).to eq([[0, 0, 1]] * 3 + [[1, 0, 0]] * 3)
+      expect(smooth.normals.first.to_a).to match([be_within(1e-6).of(Math.sqrt(0.5)), 0, be_within(1e-6).of(Math.sqrt(0.5))])
+    end
+
+    it "accepts a file without triangles" do
+      expect([text.call([]), binary.call([])].map { |data| load_stl(data).bounds }).to eq([nil, nil])
+    end
+
+    it "rejects malformed files" do
+      { binary.call(corners)[0..-2] => /truncated/, text.call(corners).lines.first(12).join => /three vertices/,
+        text.call(corners).sub("vertex 1 0 0", "vertex 1 0") => /invalid STL vertex/, text.call(corners).sub("vertex 1", "vertex one") => /one/,
+        binary.call([[Float::NAN, 0, 0], *corners.drop(1)]) => /finite/, "glTF" => /not an STL file/ }.each do |data, message|
+        expect { load_stl(data) }.to raise_error(ArgumentError, message)
+      end
+    end
+  end
+
+  describe "PLY files" do
+    header = <<~PLY
+      ply
+      format %s 1.0
+      comment made by hand
+      element vertex 4
+      property float x
+      property double y
+      property float z
+      property uchar red
+      property uchar green
+      property uchar blue
+      property uchar alpha
+      property float nx
+      property float ny
+      property float nz
+      property float s
+      property float t
+      element edge 1
+      property int start
+      property list uchar short others
+      element face 2
+      property uchar flag
+      property list uchar int vertex_indices
+      end_header
+    PLY
+    vertices = [[0, 0, 0, 255, 0, 0, 51, 0, 0, 1, 0, 0], [1, 0, 0, 0, 255, 0, 255, 0, 0, 1, 1, 0],
+                [1, 1, 0, 0, 0, 255, 255, 0, 0, 1, 1, 1], [0, 1, 0, 0, 0, 0, 255, 0, 0, 1, 0, 1]]
+    faces = [[7, 4, 0, 1, 2, 3], [8, 3, 0, 1, 2]]
+    binary = lambda do |order, float, double|
+      vertices.map { |vertex| vertex.pack("#{float}#{double}#{float}C4#{float}5") }.join + [5, 2, 1, 2].pack("l#{order}Cs#{order}2") +
+        faces.map { |face| face.pack("CCl#{order}*") }.join
+    end
+    text = format(header, "ascii") + [*vertices, [5, 2, 1, 2], *faces].map { |row| "#{row.join(" ")}\n" }.join
+
+    def load_ply(data, **options)
+      Dir.mktmpdir do |directory|
+        path = File.join(directory, "scan.ply")
+        File.binwrite(path, data)
+        Riggle.load(path, **options)
+      end
+    end
+
+    { "text" => text, "text with CRLF" => text.gsub("\n", "\r\n"),
+      "little endian" => format(header, "binary_little_endian") + binary.call("<", "e", "E"),
+      "big endian" => format(header, "binary_big_endian") + binary.call(">", "g", "G") }.each do |name, data|
+      it "loads #{name} files" do
+        primitive = load_ply(data).meshes.first.primitives.first
+
+        expect(primitive.positions.map(&:to_a)).to eq([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]])
+        expect(primitive.normals.map(&:to_a)).to eq([[0, 0, 1]] * 4)
+        expect(primitive.uvs.map(&:to_a)).to eq([[0, 1], [1, 1], [1, 0], [0, 0]])
+        expect(primitive.colors.first(2).map(&:to_a)).to eq([[1, 0, 0, 0.2], [0, 1, 0, 1]])
+        expect(primitive.indices).to eq([0, 1, 2, 0, 2, 3, 0, 1, 2])
+      end
+    end
+
+    it "loads files without faces as points" do
+      cloud = "ply\nformat ascii 1.0\nelement vertex 2\nproperty float z\nproperty float y\nproperty float x\n%send_header\n3 2 1\n6 5 4\n"
+      ["", "element face 0\nproperty list uchar int vertex_indices\n"].each do |faceless|
+        primitive = load_ply(format(cloud, faceless), normals: :smooth).meshes.first.primitives.first
+
+        expect(primitive.mode).to eq(:points)
+        expect(primitive.positions.map(&:to_a)).to eq([[1, 2, 3], [4, 5, 6]])
+        expect([primitive.indices, primitive.normals, primitive.uvs, primitive.colors]).to eq([[0, 1], nil, nil, nil])
+      end
+    end
+
+    it "keeps, replaces, or adds normals" do
+      bare = "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nelement face 1\nproperty list uchar int vertex_index\nend_header\n0 0 0\n0 1 0\n1 0 0\n3 0 1 2\n"
+      normals = ->(data, mode) { load_ply(data, normals: mode).meshes.first.primitives.first.normals&.first&.to_a }
+
+      expect(%i[keep smooth flat].map { |mode| normals.call(bare, mode) }).to eq([nil, [0, 0, -1], [0, 0, -1]])
+      tilted = text.sub("0 0 0 255 0 0 51 0 0 1", "0 0 0 255 0 0 51 1 0 0")
+      expect(%i[keep smooth force_smooth].map { |mode| normals.call(tilted, mode) }).to eq([[1, 0, 0], [1, 0, 0], [0, 0, 1]])
+    end
+
+    it "rejects malformed files" do
+      little = format(header, "binary_little_endian") + binary.call("<", "e", "E")
+      {
+        little[0..-2] => [ArgumentError, /truncated/],
+        text.lines[0..-2].join => [ArgumentError, /truncated/],
+        text.sub("3 0 1 2\n", "3 0 1\n") => [ArgumentError, /invalid PLY line/],
+        text.sub("3 0 1 2\n", "3 0 1 4\n") => [ArgumentError, /out of range/],
+        text.sub("3 0 1 2\n", "3 0 1 -1\n") => [ArgumentError, /out of range/],
+        text.sub("3 0 1 2\n", "2 0 1\n") => [ArgumentError, /at least three/],
+        text.sub("property float x\n", "") => [ArgumentError, /need x, y, and z/],
+        text.sub("property float x\n", "property half x\n") => [ArgumentError, /invalid PLY property/],
+        text.sub("element vertex 4", "element vertex -4") => [ArgumentError, /invalid PLY element/],
+        text.sub("ascii", "utf8") => [Riggle::UnsupportedError, /utf8/],
+        text.sub("element face 2", "element tristrips 2") => [Riggle::UnsupportedError, /triangle strips/],
+        "solid" => [ArgumentError, /not a PLY file/]
+      }.each { |data, (type, message)| expect { load_ply(data) }.to raise_error(type, message) }
+    end
+  end
+
   it "transposes glTF column-major node matrices before transforming points" do
     path = File.join(Dir.tmpdir, "riggle-matrix.gltf")
     File.write(path, JSON.generate("asset" => { "version" => "2.0" }, "nodes" => [{ "matrix" => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 3, 4, 5, 1] }]))
