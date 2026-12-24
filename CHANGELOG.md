@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [0.2.0] - 2026-12-24
+
+Textured OBJ models are no longer upside down. If your code flips the `v` texture coordinate of OBJ files, for example with `1 - v`, remove that when you upgrade.
 
 - Fix world matrices of nodes whose contents equal those of an earlier node.
 - Use linear blend skinning for mirrored joints, which dual quaternions cannot represent.
