@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.5.0] - 2026-12-25
 
 - Read the lights of glTF files (`KHR_lights_punctual`) with `scene.lights`. Files that require this extension did not load.
 - Hide a node and everything below it with `node.hidden = true`. Nodes that a glTF file hides (`KHR_node_visibility`) are hidden too. Files that require this extension did not load.
