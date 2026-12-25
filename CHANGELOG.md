@@ -6,6 +6,7 @@
 - Speed up everything that handles many vertices. glTF files load in about 40% less time, and poses, skinning, and normals take about a quarter less.
 - Raise `ArgumentError` with the reason for broken glTF files. Broken JSON, missing properties, and values of a wrong type raised `JSON::ParserError`, `KeyError`, or `NoMethodError`.
 - Refuse glTF accessors that have no data but claim more than 10 million elements, which filled the memory.
+- Load without warnings when Ruby runs with `-w`, as `rake test` does.
 
 ## [0.3.0] - 2026-12-25
 

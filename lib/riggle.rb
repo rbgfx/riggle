@@ -11,6 +11,7 @@ module Riggle
   # The new of a Struct with keyword_init builds a hash, which takes three times as long. Models have
   # many vertices, so these types assign the values themselves.
   Vec2 = Struct.new(:x, :y, keyword_init: true) do
+    singleton_class.remove_method(:new)
     def self.new(x: nil, y: nil)
       vector = allocate
       vector.x = x
@@ -21,6 +22,7 @@ module Riggle
     def to_a = [x, y]
   end
   Vec3 = Struct.new(:x, :y, :z, keyword_init: true) do
+    singleton_class.remove_method(:new)
     def self.new(x: nil, y: nil, z: nil)
       vector = allocate
       vector.x = x
@@ -41,6 +43,7 @@ module Riggle
     end
   end
   Color = Struct.new(:r, :g, :b, :a, keyword_init: true) do
+    singleton_class.remove_method(:new)
     def self.new(r: nil, g: nil, b: nil, a: nil)
       color = allocate
       color.r = r
@@ -156,6 +159,7 @@ module Riggle
   TextureRef = Struct.new(:path, :image, keyword_init: true)
   MorphTarget = Struct.new(:positions, :normals, keyword_init: true)
   Primitive = Struct.new(:positions, :normals, :uvs, :colors, :indices, :material, :joints, :weights, :targets, :mode, keyword_init: true) do
+    remove_method :mode
     def mode = self[:mode] || :triangles
 
     def morph(weights)
