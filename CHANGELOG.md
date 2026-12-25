@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Read the lights of glTF files (`KHR_lights_punctual`) with `scene.lights`. Files that require this extension did not load.
 - Describe scenes, primitives, and animation channels in one line at a prompt, without all of their vertices and keys.
 
 ## [0.4.0] - 2026-12-25

@@ -26,7 +26,7 @@ Riggle turns common 3D asset files into small Ruby scene objects: meshes, primit
 - Linear blend skinning (LBS) and dual quaternion skinning (DQS).
 - Morph targets with animated weights.
 - Bounding boxes of posed scenes and primitives.
-- glTF cameras in world space.
+- glTF cameras and lights in world space.
 - An optional RBGL adapter for vertex and index buffers.
 - Defaults for missing normals, UVs, and colors when adapting to RBGL.
 
@@ -119,6 +119,23 @@ projection = Larb::Mat4.perspective(camera.fov, camera.aspect || 16.0 / 9, camer
 `camera.type` is `:perspective` or `:orthographic`. `fov` is the vertical angle of a
 perspective camera in radians. An orthographic camera has a `width` and a `height`
 instead. `aspect` and `far` are `nil` when the file leaves them open.
+
+`scene.lights` holds the lights in the same way. In Blender, turn on **Punctual Lights**
+when you export. Each light has a `color` of three numbers, an `intensity`, and a `type`:
+
+- `:directional` shines along its `direction` from far away, like the sun.
+- `:point` shines from its `position` to all sides.
+- `:spot` does both. Its light is full up to `inner_angle` from the direction and ends
+  at `outer_angle`, both in radians.
+
+~~~ruby
+Riggle.load("room.glb").lights.each do |light|
+  puts "#{light.name}: #{light.type} from #{light.position.to_a}, #{light.intensity}"
+end
+~~~
+
+The intensity is in lux for `:directional` and in candela for the others, so divide it by
+the square of the distance. `range` is the distance where the light ends, or `nil`.
 
 `primitive.colors` holds the vertex colors, as `r`, `g`, `b`, and `a` from 0 to 1, or is
 `nil`. Riggle reads `COLOR_0` of glTF files, the colors of PLY files, and the three

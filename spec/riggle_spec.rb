@@ -903,6 +903,41 @@ RSpec.describe Riggle do
     end
   end
 
+  it "places glTF lights with their nodes" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "lights.gltf")
+      lights = [{ "type" => "directional" }, { "name" => "lamp", "type" => "spot", "color" => [1, 0.5, 0], "intensity" => 40, "range" => 9, "spot" => { "outerConeAngle" => 0.6 } },
+                { "type" => "point" }]
+      light = ->(index) { { "extensions" => { "KHR_lights_punctual" => { "light" => index } } } }
+      document = {
+        "asset" => { "version" => "2.0" },
+        "extensionsUsed" => ["KHR_lights_punctual"], "extensionsRequired" => ["KHR_lights_punctual"],
+        "extensions" => { "KHR_lights_punctual" => { "lights" => lights } },
+        "nodes" => [{ "translation" => [1, 2, 3], "scale" => [2, 2, 2], "children" => [1] },
+                    { "translation" => [0, 0, 1], "rotation" => [0, Math.sqrt(0.5), 0, Math.sqrt(0.5)], **light.call(1) }, light.call(0), light.call(2)],
+        "scenes" => [{ "nodes" => [0, 2] }, { "nodes" => [3] }]
+      }
+      File.write(path, JSON.generate(document))
+      scene = Riggle.load(path)
+      lamp, sun = scene.lights
+
+      expect(lamp.to_h.except(:matrix)).to eq(name: "lamp", type: :spot, color: [1, 0.5, 0], intensity: 40, range: 9, inner_angle: 0.0, outer_angle: 0.6)
+      expect(lamp.position.to_a).to eq([1, 2, 5])
+      expect(lamp.direction.to_a.map { |value| value.round(9) }).to eq([-1, 0, 0])
+      expect(sun.to_h.except(:matrix)).to eq(name: nil, type: :directional, color: [1.0, 1.0, 1.0], intensity: 1.0, range: nil, inner_angle: nil, outer_angle: nil)
+      expect(sun.direction.to_a).to eq([0, 0, -1])
+      expect(scene.lights(scene.scenes.last).map(&:type)).to eq([:point])
+
+      { light.call(3) => /glTF light index/, { "extensions" => { "KHR_lights_punctual" => {} } } => /glTF light index/ }.each do |node, message|
+        File.write(path, JSON.generate(document.merge("nodes" => [node, {}, {}, {}])))
+        expect { Riggle.load(path) }.to raise_error(ArgumentError, message)
+      end
+      lights.first["type"] = "area"
+      File.write(path, JSON.generate(document))
+      expect { Riggle.load(path) }.to raise_error(ArgumentError, /glTF light type: "area"/)
+    end
+  end
+
   it "reads the metal, roughness, and emission of glTF materials" do
     Dir.mktmpdir do |directory|
       path = File.join(directory, "materials.gltf")

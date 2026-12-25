@@ -200,13 +200,19 @@ module Riggle
     end
   end
   Mesh = Struct.new(:name, :primitives, :weights, keyword_init: true)
-  Node = Struct.new(:name, :children, :mesh, :translation, :rotation, :scale, :matrix, :skin, :weights, :camera, keyword_init: true)
+  Node = Struct.new(:name, :children, :mesh, :translation, :rotation, :scale, :matrix, :skin, :weights, :camera, :light, keyword_init: true)
   # Looks along the negative Z axis of its matrix. Orthographic cameras have a width and height
   # instead of a fov, which is the vertical angle in radians.
   Camera = Struct.new(:name, :type, :fov, :width, :height, :aspect, :near, :far, :matrix, keyword_init: true) do
     def position = matrix.transform(Vec3.new(x: 0, y: 0, z: 0))
     def target = matrix.transform(Vec3.new(x: 0, y: 0, z: -1))
     def up = (matrix.transform(Vec3.new(x: 0, y: 1, z: 0)) - position).normalize
+  end
+  # Shines along the negative Z axis of its matrix, or in every direction for :point.
+  # The angles of a :spot are measured from its axis, in radians.
+  Light = Struct.new(:name, :type, :color, :intensity, :range, :inner_angle, :outer_angle, :matrix, keyword_init: true) do
+    def position = matrix.transform(Vec3.new(x: 0, y: 0, z: 0))
+    def direction = (matrix.transform(Vec3.new(x: 0, y: 0, z: -1)) - position).normalize
   end
   SubScene = Struct.new(:name, :nodes, keyword_init: true)
   Skin = Struct.new(:joints, :inverse_bind_matrices, :skeleton, keyword_init: true)
@@ -593,13 +599,10 @@ module Riggle
     end
 
     # Returns the cameras of a scene where their nodes are placed in the current pose.
-    def cameras(sub_scene = default_scene)
-      placed = []
-      each_node(sub_scene) do |node, matrix|
-        placed << node.camera.dup.tap { |camera| camera.matrix = matrix } if node.camera
-      end
-      placed
-    end
+    def cameras(sub_scene = default_scene) = placed(:camera, sub_scene)
+
+    # Returns the lights of a scene where their nodes are placed in the current pose.
+    def lights(sub_scene = default_scene) = placed(:light, sub_scene)
 
     def bounds(sub_scene = default_scene)
       boxes = each_mesh(sub_scene).flat_map do |mesh, matrix, node|
@@ -701,6 +704,16 @@ module Riggle
     end
 
     private
+
+    # Copies what the attribute of each node holds, with the matrix of the node.
+    def placed(attribute, sub_scene)
+      items = []
+      each_node(sub_scene) do |node, matrix|
+        item = node[attribute]
+        items << item.dup.tap { |copy| copy.matrix = matrix } if item
+      end
+      items
+    end
 
     def blend_values(path, from, to, rest, weight)
       rest = rest&.to_a || REST[path] || (from || to).map { 0.0 }
@@ -929,7 +942,7 @@ module Riggle
 
     COMPONENTS = { "SCALAR" => 1, "VEC2" => 2, "VEC3" => 3, "VEC4" => 4, "MAT2" => 4, "MAT3" => 9, "MAT4" => 16 }.freeze
     EXTENSIONS = %w[
-      KHR_materials_emissive_strength KHR_materials_ior KHR_materials_pbrSpecularGlossiness KHR_materials_transmission
+      KHR_lights_punctual KHR_materials_emissive_strength KHR_materials_ior KHR_materials_pbrSpecularGlossiness KHR_materials_transmission
       KHR_materials_unlit KHR_mesh_quantization KHR_texture_transform
     ].freeze
     MODES = %i[points lines lines lines triangles triangles triangles].each_with_index.to_h { |mode, index| [index, mode] }.freeze
@@ -1141,6 +1154,7 @@ module Riggle
       raise ArgumentError, "invalid glTF node hierarchy: cycle" unless visited == node_definitions.length
 
       cameras = json.fetch("cameras", []).map { |definition| camera(definition) }
+      lights = (json.dig("extensions", "KHR_lights_punctual", "lights") || []).map { |definition| light(definition) }
       nodes = node_definitions.map do |node|
         children = node["children"] || []
         reference.call(skin_definitions, node["skin"], "skin") if node.key?("skin")
@@ -1149,7 +1163,8 @@ module Riggle
         scale = node["scale"] || [1, 1, 1]
         matrix = node["matrix"]&.each_slice(4)&.to_a
         mesh = reference.call(meshes, node["mesh"], "mesh") if node.key?("mesh")
-        Node.new(name: node["name"], children: children, mesh: mesh, weights: (node["weights"] || mesh&.weights)&.dup, translation: Vec3.new(x: translation[0], y: translation[1], z: translation[2]), rotation: Quat.new(x: rotation[0], y: rotation[1], z: rotation[2], w: rotation[3]), scale: Vec3.new(x: scale[0], y: scale[1], z: scale[2]), matrix: matrix && Mat4.new(matrix.transpose.flatten), skin: node["skin"], camera: node.key?("camera") ? reference.call(cameras, node["camera"], "camera") : nil)
+        light = node.dig("extensions", "KHR_lights_punctual")&.then { |extension| reference.call(lights, extension["light"], "light") }
+        Node.new(name: node["name"], children: children, mesh: mesh, weights: (node["weights"] || mesh&.weights)&.dup, translation: Vec3.new(x: translation[0], y: translation[1], z: translation[2]), rotation: Quat.new(x: rotation[0], y: rotation[1], z: rotation[2], w: rotation[3]), scale: Vec3.new(x: scale[0], y: scale[1], z: scale[2]), matrix: matrix && Mat4.new(matrix.transpose.flatten), skin: node["skin"], camera: node.key?("camera") ? reference.call(cameras, node["camera"], "camera") : nil, light: light)
       end
       skins = skin_definitions.map do |skin|
         joints = skin.fetch("joints")
@@ -1202,6 +1217,17 @@ module Riggle
                  aspect: lens["aspectRatio"], near: lens["znear"], far: lens["zfar"], matrix: Mat4.identity)
     end
     private_class_method :camera
+
+    def light(definition)
+      type = definition["type"]
+      raise ArgumentError, "invalid glTF light type: #{type.inspect}" unless %w[directional point spot].include?(type)
+
+      cone = definition["spot"] || {} if type == "spot"
+      Light.new(name: definition["name"], type: type.to_sym, color: definition["color"] || [1.0, 1.0, 1.0], intensity: definition["intensity"] || 1.0,
+                range: definition["range"], inner_angle: cone && (cone["innerConeAngle"] || 0.0), outer_angle: cone && (cone["outerConeAngle"] || Math::PI / 4),
+                matrix: Mat4.identity)
+    end
+    private_class_method :light
 
     # Materials that predate metallicRoughness exports keep their colors in an extension.
     def metallic_roughness(material)
