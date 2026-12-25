@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.6.0] - 2026-12-25
 
 - Load glTF files with meshopt compression (`EXT_meshopt_compression` and `KHR_meshopt_compression`), as gltfpack writes them. They raised `UnsupportedError`.
 - Read the lines (`l`) and points (`p`) of OBJ files as primitives with the mode `:lines` or `:points`, and OBJ files with nothing but vertices as points. They were left out, so such a model was empty.
