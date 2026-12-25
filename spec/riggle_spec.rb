@@ -984,6 +984,26 @@ RSpec.describe Riggle do
     end
   end
 
+  it "writes a posed scene as an STL file" do
+    points = [[0, 0, 0], [2, 0, 0], [0, 2, 0], [0, 0, 2]].map { |x, y, z| Riggle::Vec3.new(x: x, y: y, z: z) }
+    solid = Riggle::Primitive.new(positions: points, indices: [0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3])
+    lines = Riggle::Primitive.new(positions: points, indices: [0, 1], mode: :lines)
+    node = Riggle::Node.new(mesh: Riggle::Mesh.new(primitives: [solid, lines]), children: [], translation: Riggle::Vec3.new(x: 1, y: 0, z: 0))
+    scene = Riggle::Scene.new(meshes: [node.mesh], nodes: [node], scenes: [Riggle::SubScene.new(nodes: [0])])
+    scene.apply_pose!(0 => { translation: [5, 0, 0] })
+
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "part.stl")
+      expect(scene.write_stl(path)).to eq(path)
+      written = Riggle.load(path)
+      expect(written.meshes.first.primitives.first.indices.length).to eq(12)
+      expect([written.bounds.min.to_a, written.bounds.max.to_a]).to eq([[5, 0, 0], [7, 2, 2]])
+      expect(File.binread(path).unpack("e3", offset: 84)).to eq([0, 0, -1])
+      node.mesh.primitives = [lines]
+      expect { scene.write_stl(path) }.to raise_error(ArgumentError, /no triangles/)
+    end
+  end
+
   describe "STL files" do
     corners = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 0], [0, 1, 0], [0, 0, 1]]
     text = lambda do |points|

@@ -17,6 +17,20 @@ module Riggle
       Scene.new(meshes: [Mesh.new(name: File.basename(path), primitives: [primitive])])
     end
 
+    # Writes the triangles of the primitives as a binary file. Triangles without an area have no normal.
+    def write(path, primitives)
+      facets = primitives.select { |primitive| primitive.mode == :triangles }.flat_map do |primitive|
+        corners = primitive.indices ? primitive.positions.values_at(*primitive.indices) : primitive.positions
+        corners.each_slice(3).map do |a, b, c|
+          [(b - a).cross(c - a).normalize, a, b, c].flat_map(&:to_a).pack("e12x2")
+        end
+      end
+      raise ArgumentError, "there are no triangles to write" if facets.empty?
+
+      File.binwrite(path, ["Written by Riggle", facets.length].pack("a80L<") + facets.join)
+      path
+    end
+
     # Some programs start the header of a binary file with "solid" too, so the length decides first.
     def binary?(data)
       return true if data.bytesize >= HEADER_SIZE && data.bytesize == binary_size(data)

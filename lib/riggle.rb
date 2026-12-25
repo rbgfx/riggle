@@ -8,10 +8,27 @@ module Riggle
   class Error < StandardError; end
   class UnsupportedError < ArgumentError; end
 
+  # The new of a Struct with keyword_init builds a hash, which takes three times as long. Models have
+  # many vertices, so these types assign the values themselves.
   Vec2 = Struct.new(:x, :y, keyword_init: true) do
+    def self.new(x: nil, y: nil)
+      vector = allocate
+      vector.x = x
+      vector.y = y
+      vector
+    end
+
     def to_a = [x, y]
   end
   Vec3 = Struct.new(:x, :y, :z, keyword_init: true) do
+    def self.new(x: nil, y: nil, z: nil)
+      vector = allocate
+      vector.x = x
+      vector.y = y
+      vector.z = z
+      vector
+    end
+
     def to_a = [x, y, z]
     def +(other) = Vec3.new(x: x + other.x, y: y + other.y, z: z + other.z)
     def -(other) = Vec3.new(x: x - other.x, y: y - other.y, z: z - other.z)
@@ -24,6 +41,15 @@ module Riggle
     end
   end
   Color = Struct.new(:r, :g, :b, :a, keyword_init: true) do
+    def self.new(r: nil, g: nil, b: nil, a: nil)
+      color = allocate
+      color.r = r
+      color.g = g
+      color.b = b
+      color.a = a
+      color
+    end
+
     def to_a = [r, g, b, a]
   end
   Quat = Struct.new(:x, :y, :z, :w, keyword_init: true) do
@@ -243,6 +269,10 @@ module Riggle
   end
 
   module Skinning
+    FIRST_JOINT = [0].freeze
+    FULL_WEIGHT = [1.0].freeze
+    private_constant :FIRST_JOINT, :FULL_WEIGHT
+
     module_function
 
     def apply(primitive, skin, scene, method: :lbs)
@@ -300,9 +330,11 @@ module Riggle
 
     def apply_linear_blend(primitive, matrices)
       rows = matrices.map(&:values)
+      affine = rows.all? { |row| row.last(4) == [0.0, 0.0, 0.0, 1.0] }
+      all_joints, all_weights = primitive.joints, primitive.weights
       primitive.positions.each_with_index.map do |position, index|
-        joints = primitive.joints&.[](index) || [0]
-        weights = normalized_weights(primitive.weights&.[](index) || [1.0])
+        joints = all_joints&.[](index) || FIRST_JOINT
+        weights = normalized_weights(all_weights&.[](index) || FULL_WEIGHT)
         px, py, pz = position.x, position.y, position.z
         x = y = z = 0.0
         joints.each_with_index do |joint, weight_index|
@@ -311,7 +343,7 @@ module Riggle
           next if m.nil? || weight.zero?
 
           # Array#sum compensates rounding, which plain addition would not.
-          w = [m[12] * px, m[13] * py, m[14] * pz, m[15]].sum
+          w = affine ? 1.0 : [m[12] * px, m[13] * py, m[14] * pz, m[15]].sum
           x += [m[0] * px, m[1] * py, m[2] * pz, m[3]].sum / w * weight
           y += [m[4] * px, m[5] * py, m[6] * pz, m[7]].sum / w * weight
           z += [m[8] * px, m[9] * py, m[10] * pz, m[11]].sum / w * weight
@@ -323,9 +355,10 @@ module Riggle
 
     def apply_linear_blend_normals(primitive, matrices)
       rows = matrices.map { |matrix| normal_matrix(matrix) }
+      all_joints, all_weights = primitive.joints, primitive.weights
       primitive.normals.each_with_index.map do |normal, index|
-        joints = primitive.joints&.[](index) || [0]
-        weights = primitive.weights&.[](index) || [1.0]
+        joints = all_joints&.[](index) || FIRST_JOINT
+        weights = all_weights&.[](index) || FULL_WEIGHT
         raise ArgumentError, "skin weights do not match joints" if joints.length != weights.length
         weights = normalized_weights(weights)
         nx, ny, nz = normal.x, normal.y, normal.z
@@ -574,6 +607,9 @@ module Riggle
         end
       end
     end
+
+    # Writes the triangles in world space, in the current pose, as a binary STL file.
+    def write_stl(path) = STL.write(path, world_primitives)
 
     def world_matrix(node)
       if node.is_a?(Integer)

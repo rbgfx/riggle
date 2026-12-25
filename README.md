@@ -20,6 +20,7 @@ Riggle turns common 3D asset files into small Ruby scene objects: meshes, primit
 - OBJ loading with fan triangulation and negative indices.
 - glTF JSON and GLB loading, including data URI buffers and accessors.
 - STL and PLY loading for 3D prints and scans, as text and binary.
+- STL export of any model in its current pose.
 - Node transforms, materials, and multiple scenes.
 - Animation clips that can be blended.
 - Linear blend skinning (LBS) and dual quaternion skinning (DQS).
@@ -153,6 +154,13 @@ that the triangles do not give. From PLY files it reads the normals, the texture
 coordinates (`s` and `t`, or `u` and `v`), and the colors of the vertices. A PLY file
 without faces is a point cloud, whose `mode` is `:points`. Values that belong to a
 face, such as its color, are ignored. Triangle strips raise `Riggle::UnsupportedError`.
+
+Write the triangles of any model as an STL file, for example to print an OBJ or glTF
+model. It keeps the coordinates, so turn the model in the slicer if its Y axis points up:
+
+~~~ruby
+Riggle.load("figure.glb").write_stl("figure.stl")
+~~~
 
 Pose an animated glTF model before you read its primitives:
 
