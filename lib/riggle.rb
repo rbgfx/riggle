@@ -971,8 +971,8 @@ module Riggle
 
     COMPONENTS = { "SCALAR" => 1, "VEC2" => 2, "VEC3" => 3, "VEC4" => 4, "MAT2" => 4, "MAT3" => 9, "MAT4" => 16 }.freeze
     EXTENSIONS = %w[
-      KHR_lights_punctual KHR_materials_emissive_strength KHR_materials_ior KHR_materials_pbrSpecularGlossiness KHR_materials_transmission
-      KHR_materials_unlit KHR_mesh_quantization KHR_node_visibility KHR_texture_transform
+      EXT_meshopt_compression KHR_lights_punctual KHR_materials_emissive_strength KHR_materials_ior KHR_materials_pbrSpecularGlossiness KHR_materials_transmission
+      KHR_materials_unlit KHR_mesh_quantization KHR_meshopt_compression KHR_node_visibility KHR_texture_transform
     ].freeze
     MODES = %i[points lines lines lines triangles triangles triangles].each_with_index.to_h { |mode, index| [index, mode] }.freeze
     # An accessor without a buffer view holds zeros, so a tiny file could ask for any amount of memory.
@@ -993,15 +993,27 @@ module Riggle
 
         items[index]
       end
-      buffers = json.fetch("buffers", []).map { |buffer| buffer_data(buffer, binary, base_dir) }
-      views = json.fetch("bufferViews", [])
-      views.each do |view|
+      buffers = json.fetch("buffers", []).map.with_index { |buffer, index| buffer_data(buffer, index.zero? ? binary : nil, base_dir) }
+      slice = lambda do |view|
         index = view.fetch("buffer")
         raise ArgumentError, "invalid glTF buffer view" unless index.is_a?(Integer) && index.between?(0, buffers.length - 1)
 
+        raw = buffers[index] || missing_buffer(json["buffers"][index])
         offset = view.fetch("byteOffset", 0)
         length = view.fetch("byteLength")
-        raise ArgumentError, "invalid glTF buffer view" unless offset.is_a?(Integer) && offset >= 0 && length.is_a?(Integer) && length >= 0 && offset + length <= buffers[index].bytesize
+        raise ArgumentError, "invalid glTF buffer view" unless offset.is_a?(Integer) && offset >= 0 && length.is_a?(Integer) && length >= 0 && offset + length <= raw.bytesize
+        [raw, offset, length]
+      end
+      views = json.fetch("bufferViews", []).map do |view|
+        packed = Meshopt::NAMES.filter_map { |name| view.dig("extensions", name) }.first
+        next view.tap(&slice) unless packed && buffers.fetch(view.fetch("buffer"), true).nil?
+
+        raw, offset, length = slice.call(packed)
+        data = Meshopt.decode(raw.byteslice(offset, length), mode: packed["mode"], count: packed["count"], stride: packed["byteStride"], filter: packed.fetch("filter", "NONE"))
+        raise ArgumentError, "invalid glTF buffer view" unless data.bytesize == view.fetch("byteLength")
+
+        buffers << data
+        view.merge("buffer" => buffers.length - 1, "byteOffset" => 0)
       end
       view_at = ->(index) { reference.call(views, index, "buffer view") }
       accessors = json.fetch("accessors", [])
@@ -1326,11 +1338,10 @@ module Riggle
 
     def buffer_data(definition, binary, base_dir)
       uri = definition["uri"]
-      compression = definition["extensions"]&.find { |_name, options| options["fallback"] }&.first unless uri
-      raise UnsupportedError, "glTF buffer is only stored with #{compression}, which is not supported" if compression
+      return unless uri || binary
 
       data = if uri.nil?
-        binary || (raise ArgumentError, "glTF buffer has no data")
+        binary
       elsif uri.start_with?("data:")
         raise UnsupportedError, "unsupported glTF data URI" unless uri.match?(/\Adata:[^,]*;base64,/)
         uri.split(",", 2).last.unpack1("m0")
@@ -1341,6 +1352,15 @@ module Riggle
       data
     end
     private_class_method :buffer_data
+
+    # Compressed files may have buffers without data, which only tell the size of the decoded data.
+    def missing_buffer(definition)
+      compression = definition["extensions"]&.find { |_name, options| options["fallback"] }&.first
+      raise ArgumentError, "glTF buffer has no data" if compression.nil? || Meshopt::NAMES.include?(compression)
+
+      raise UnsupportedError, "glTF buffer is only stored with #{compression}, which is not supported"
+    end
+    private_class_method :missing_buffer
 
     def resolve_uri(uri, base_dir, kind)
       path = File.expand_path(uri, base_dir)
@@ -1394,5 +1414,6 @@ module Riggle
   end
 end
 
+require_relative "riggle/meshopt"
 require_relative "riggle/stl"
 require_relative "riggle/ply"

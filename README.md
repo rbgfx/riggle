@@ -149,9 +149,10 @@ scene.write_stl("open_house.stl")
 `nil`. Riggle reads `COLOR_0` of glTF files, the colors of PLY files, and the three
 numbers after the position in OBJ files. Multiply them by the base color of the material.
 
-Riggle does not decode geometry with Draco or meshopt compression. Loading such a file
-raises `Riggle::UnsupportedError` with the name of the extension. Export the file again
-without compression. A file that requires a material extension that Riggle does not know,
+glTF files with meshopt compression, for example from gltfpack, load like other files.
+Riggle does not decode Draco compression. Loading such a file raises
+`Riggle::UnsupportedError` with the name of the extension. Export the file again without
+Draco. A file that requires a material extension that Riggle does not know,
 such as a clear coat, loads with a warning and without that effect.
 
 `primitive.mode` is `:triangles`, `:lines`, or `:points`, and says how to read

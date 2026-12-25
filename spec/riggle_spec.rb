@@ -1092,9 +1092,58 @@ RSpec.describe Riggle do
 
       expect { load.call(stored, {}) }.to raise_error(Riggle::UnsupportedError, /KHR_draco_mesh_compression/)
       expect(load.call(stored, "bufferView" => 0)).to eq([[0, 0, 0], [1, 0, 0], [0, 1, 0]])
-      fallback = { "byteLength" => 36, "extensions" => { "EXT_meshopt_compression" => { "fallback" => true } } }
-      expect { load.call(fallback, "bufferView" => 0) }.to raise_error(Riggle::UnsupportedError, /EXT_meshopt_compression/)
+      fallback = { "byteLength" => 36, "extensions" => { "EXT_unknown_compression" => { "fallback" => true } } }
+      expect { load.call(fallback, "bufferView" => 0) }.to raise_error(Riggle::UnsupportedError, /EXT_unknown_compression/)
       expect(load.call(fallback.merge(stored), "bufferView" => 0)).to eq([[0, 0, 0], [1, 0, 0], [0, 1, 0]])
+    end
+  end
+
+  describe "meshopt compression" do
+    # Written by the encoder of meshoptimizer 1.3.0, with the bytes that its decoder returns.
+    let(:samples) { JSON.parse(File.read(File.join(__dir__, "fixtures/meshopt.json")), symbolize_names: true) }
+
+    it "decodes every mode and filter" do
+      samples.each do |sample|
+        decoded = Riggle::Meshopt.decode(sample[:data].unpack1("m0"), **sample.slice(:mode, :filter, :count, :stride))
+        next expect(decoded).to eq(sample[:decoded].unpack1("m0")) if %w[NONE EXPONENTIAL].include?(sample[:filter])
+
+        # Filters may round differently.
+        values = [decoded, sample[:decoded].unpack1("m0")].map { |bytes| bytes.unpack(sample[:stride] == 4 ? "C*" : "S<*") }
+        expect(values.first.length).to eq(values.last.length)
+        values.transpose.each { |value, wanted| expect(value).to be_within(1).of(wanted) }
+      end
+    end
+
+    it "loads a glTF file without uncompressed data" do
+      sample = samples.find { |entry| entry[:mode] == "TRIANGLES" }
+      packed = sample[:data].unpack1("m0")
+      positions = Array.new(24) { |index| [index, index % 5, 0] }
+      stored = packed + ("\0" * (-packed.bytesize % 4)) + positions.flatten.pack("e*")
+      load = lambda do |name, **changes|
+        view = { buffer: 0, byteLength: packed.bytesize, count: sample[:count], byteStride: 2, mode: "TRIANGLES" }.merge(changes)
+        json = {
+          asset: { version: "2.0" }, extensionsUsed: [name], extensionsRequired: [name],
+          buffers: [{ uri: "data:application/octet-stream;base64,#{[stored].pack("m0")}", byteLength: stored.bytesize }, { byteLength: sample[:count] * 2 }],
+          bufferViews: [{ buffer: 0, byteOffset: stored.bytesize - 288, byteLength: 288 }, { buffer: 1, byteLength: sample[:count] * 2, extensions: { name => view } }],
+          accessors: [{ bufferView: 0, componentType: 5126, count: 24, type: "VEC3" }, { bufferView: 1, componentType: 5123, count: sample[:count], type: "SCALAR" }],
+          meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }], nodes: [{ mesh: 0 }], scenes: [{ nodes: [0] }], scene: 0
+        }
+        Dir.mktmpdir do |directory|
+          path = File.join(directory, "packed.gltf")
+          File.write(path, JSON.generate(json))
+          Riggle.load(path).meshes.first.primitives.first
+        end
+      end
+
+      %w[EXT_meshopt_compression KHR_meshopt_compression].each do |name|
+        primitive = load.call(name)
+        expect(primitive.indices).to eq(sample[:decoded].unpack1("m0").unpack("S<*"))
+        expect(primitive.positions.map(&:to_a)).to eq(positions)
+      end
+      expect { load.call("EXT_meshopt_compression", byteLength: 20) }.to raise_error(ArgumentError, /meshopt/)
+      expect { load.call("EXT_meshopt_compression", mode: "OTHER") }.to raise_error(ArgumentError, /meshopt mode/)
+      expect { load.call("EXT_meshopt_compression", count: 3) }.to raise_error(ArgumentError)
+      expect { load.call("EXT_other") }.to raise_error(Riggle::UnsupportedError, /EXT_other/)
     end
   end
 
