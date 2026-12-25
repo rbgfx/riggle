@@ -283,7 +283,7 @@ RSpec.describe Riggle do
       [/primitives is missing/, ->(json) { json["meshes"][0].delete("primitives") }],
       [/byteLength is missing/, ->(json) { json["bufferViews"][0].delete("byteLength") }],
       [/wrong type/, ->(json) { json["meshes"] = 3 }],
-      [/wrong type/, ->(json) { json["accessors"][0] = "x" }],
+      [/wrong type/, ->(json) { json["accessors"][0] = nil }],
       [/invalid glTF accessor count/, ->(json) { json["accessors"][0] = { "componentType" => 5126, "count" => 10**12, "type" => "VEC3" } }]
     ]
     Dir.mktmpdir do |directory|
