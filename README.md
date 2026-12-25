@@ -20,7 +20,7 @@ Riggle turns common 3D asset files into small Ruby scene objects: meshes, primit
 - OBJ loading with fan triangulation and negative indices.
 - glTF JSON and GLB loading, including data URI buffers and accessors.
 - STL and PLY loading for 3D prints and scans, as text and binary.
-- STL export of any model in its current pose.
+- STL and PLY export of any model in its current pose.
 - Node transforms, materials, and multiple scenes.
 - Animation clips that can be blended.
 - Linear blend skinning (LBS) and dual quaternion skinning (DQS).
@@ -160,6 +160,14 @@ model. It keeps the coordinates, so turn the model in the slicer if its Y axis p
 
 ~~~ruby
 Riggle.load("figure.glb").write_stl("figure.stl")
+~~~
+
+An STL file has no colors. `write_ply` also keeps the points of a scan, and the normals,
+the texture coordinates, and the colors of the vertices. A vertex has the color of its
+material when the material has one. Textures are left out, and so are lines:
+
+~~~ruby
+Riggle.load("figure.glb").write_ply("figure.ply")
 ~~~
 
 Pose an animated glTF model before you read its primitives:

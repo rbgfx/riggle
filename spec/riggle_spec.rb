@@ -1004,6 +1004,44 @@ RSpec.describe Riggle do
     end
   end
 
+  it "writes a posed scene with its colors as a PLY file" do
+    points = [[9, 9, 9], [0, 0, 0], [2, 0, 0], [0, 2, 0]].map { |x, y, z| Riggle::Vec3.new(x: x, y: y, z: z) }
+    up = Array.new(4) { Riggle::Vec3.new(x: 0, y: 0, z: 1) }
+    uvs = [[0, 0], [0, 0.25], [1, 0], [0, 1]].map { |x, y| Riggle::Vec2.new(x: x, y: y) }
+    red = Riggle::Material.new(base_color_factor: [1, 0, 0, 0.4])
+    colors = [[0, 0, 0, 1], [1, 1, 1, 1], [0.2, 1, 1, 1], [0, 1, 1, 0.5]].map { |r, g, b, a| Riggle::Color.new(r: r, g: g, b: b, a: a) }
+    painted = Riggle::Primitive.new(positions: points, normals: up, uvs: uvs, colors: colors, indices: [1, 2, 3], material: red)
+    plain = Riggle::Primitive.new(positions: points, normals: up, uvs: uvs, indices: [3, 2, 1])
+    dots = Riggle::Primitive.new(positions: points.first(2), mode: :points)
+    lines = Riggle::Primitive.new(positions: points, indices: [0, 1], mode: :lines)
+    node = Riggle::Node.new(mesh: Riggle::Mesh.new(primitives: [painted, plain, lines]), children: [], translation: Riggle::Vec3.new(x: 5, y: 0, z: 0))
+    scene = Riggle::Scene.new(meshes: [node.mesh], nodes: [node], scenes: [Riggle::SubScene.new(nodes: [0])])
+
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "part.ply")
+      read = -> { Riggle.load(path).meshes.first.primitives.first }
+      expect(scene.write_ply(path)).to eq(path)
+      written = read.call
+      expect(written.positions.map(&:to_a)).to eq([[5, 0, 0], [7, 0, 0], [5, 2, 0]] * 2)
+      expect(written.indices).to eq([0, 1, 2, 5, 4, 3])
+      expect(written.normals.map(&:to_a).uniq).to eq([[0, 0, 1]])
+      expect(written.uvs.map(&:to_a)).to eq([[0, 0.25], [1, 0], [0, 1]] * 2)
+      expect(written.colors.map { |color| color.to_a.map { |value| (value * 255).round } }).to eq([[255, 0, 0, 102], [51, 0, 0, 102], [0, 0, 0, 51], *[[255] * 4] * 3])
+
+      node.mesh.primitives = [plain, dots]
+      scene.write_ply(path)
+      expect(read.call.to_h.values_at(:normals, :uvs, :colors)).to eq([nil, nil, nil])
+      expect(read.call.positions.length).to eq(5)
+
+      node.mesh.primitives = [dots]
+      scene.write_ply(path)
+      expect([read.call.mode, read.call.positions.map(&:to_a)]).to eq([:points, [[14, 9, 9], [5, 0, 0]]])
+
+      node.mesh.primitives = [lines]
+      expect { scene.write_ply(path) }.to raise_error(ArgumentError, /no triangles or points/)
+    end
+  end
+
   describe "STL files" do
     corners = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 0], [0, 1, 0], [0, 0, 1]]
     text = lambda do |points|

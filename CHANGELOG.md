@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- Write any model in its current pose as an STL file with `Scene#write_stl`.
+- Write any model in its current pose as an STL file with `Scene#write_stl`, or with its colors as a PLY file with `Scene#write_ply`.
 - Speed up everything that handles many vertices. glTF files load in about 40% less time, and poses, skinning, and normals take about a quarter less.
 - Raise `ArgumentError` with the reason for broken glTF files. Broken JSON, missing properties, and values of a wrong type raised `JSON::ParserError`, `KeyError`, or `NoMethodError`.
 - Refuse glTF accessors that have no data but claim more than 10 million elements, which filled the memory.

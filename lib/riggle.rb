@@ -615,6 +615,9 @@ module Riggle
     # Writes the triangles in world space, in the current pose, as a binary STL file.
     def write_stl(path) = STL.write(path, world_primitives)
 
+    # Writes the triangles and points in world space, in the current pose, with their colors as a binary PLY file.
+    def write_ply(path) = PLY.write(path, world_primitives)
+
     def world_matrix(node)
       if node.is_a?(Integer)
         index = node

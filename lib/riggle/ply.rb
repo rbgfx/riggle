@@ -41,6 +41,40 @@ module Riggle
       Scene.new(meshes: [Mesh.new(name: File.basename(path), primitives: [primitive])])
     end
 
+    # Writes the triangles and the points of the primitives as a binary file. A property that a vertex lacks is left out.
+    def write(path, primitives)
+      parts = primitives.reject { |primitive| primitive.mode == :lines }.map { |primitive| [primitive, primitive.indices || (0...primitive.positions.length).to_a] }
+      parts = parts.reject { |_, indices| indices.empty? }
+      raise ArgumentError, "there are no triangles or points to write" if parts.empty?
+
+      normals, uvs = %i[normals uvs].map { |name| parts.all? { |primitive, _| primitive[name]&.none?(&:nil?) } }
+      colors = parts.any? { |primitive, _| primitive.colors || primitive.material&.base_color_factor.to_a.any? { |value| value != 1 } }
+      names = ["float x", "float y", "float z"]
+      names += ["float nx", "float ny", "float nz"] if normals
+      names += ["float s", "float t"] if uvs
+      names += ["uchar red", "uchar green", "uchar blue", "uchar alpha"] if colors
+      template = "e#{names.count { |name| name.start_with?("float") }}C*"
+      vertices = []
+      faces = []
+      parts.each do |primitive, indices|
+        used = indices.uniq.sort
+        places = used.each_with_index.to_h { |index, place| [index, vertices.length + place] }
+        base = primitive.material&.base_color_factor || [1, 1, 1, 1]
+        used.each do |index|
+          row = primitive.positions[index].to_a
+          row += primitive.normals[index].to_a if normals
+          row.push(primitive.uvs[index].x, 1.0 - primitive.uvs[index].y) if uvs
+          row += (primitive.colors&.at(index)&.to_a || [1, 1, 1, 1]).zip(base).map { |value, factor| (value * factor * 255).round.clamp(0, 255) } if colors
+          vertices << row.pack(template)
+        end
+        indices.each_slice(3) { |face| faces << [3, *places.values_at(*face)].pack("Cl<3") } if primitive.mode == :triangles
+      end
+      header = ["ply", "format binary_little_endian 1.0", "comment Written by Riggle", "element vertex #{vertices.length}", *names.map { |name| "property #{name}" }]
+      header.push("element face #{faces.length}", "property list uchar int vertex_indices") if faces.any?
+      File.binwrite(path, [*header, "end_header\n"].join("\n").b + vertices.join + faces.join)
+      path
+    end
+
     # Returns the byte order, the elements, where the data starts, and the line ending.
     def header(data)
       match = data.match(/\Aply[ \t]*(\r\n|\r|\n)(.*?\1)?end_header[ \t]*\1/mn)
