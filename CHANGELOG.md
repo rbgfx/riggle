@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.4.0] - 2026-12-25
 
 - Write any model in its current pose as an STL file with `Scene#write_stl`, or with its colors as a PLY file with `Scene#write_ply`.
 - Speed up everything that handles many vertices. glTF files load in about 40% less time, and poses, skinning, and normals take about a quarter less.
