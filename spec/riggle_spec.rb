@@ -854,6 +854,23 @@ RSpec.describe Riggle do
     end
   end
 
+  it "reads the lines and points of OBJ files" do
+    vertices = "v 0 0 0 1 0 0\nv 1 0 0 0 1 0\nv 1 1 0 0 0 1\n"
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "sketch.obj")
+      shapes = lambda do |text, **options|
+        File.write(path, vertices + text)
+        Riggle.load(path, **options).meshes.first.primitives
+      end
+
+      expect(shapes.call("usemtl ink\nl 1 2 3\nl -1 -3\np 2\nf 1 2 3\n", normals: :smooth).map { |shape| [shape.mode, shape.material.name, shape.indices, shape.normals&.length] })
+        .to eq([[:lines, "ink", [0, 1, 1, 2, 2, 0], nil], [:points, "ink", [0], nil], [:triangles, "ink", [0, 1, 2], 3]])
+      cloud = shapes.call("", normals: :flat).first
+      expect([cloud.mode, cloud.indices, cloud.positions.last.to_a, cloud.colors.first.to_a]).to eq([:points, [0, 1, 2], [1, 1, 0], [1, 0, 0, 1]])
+      expect { shapes.call("l 1 4\n") }.to raise_error(ArgumentError, /out of range/)
+    end
+  end
+
   it "bounds the vertices that a primitive draws" do
     positions = [[-1, 2, 0], [3, 0, 1], [0, 1, -5], [100, 100, 100]].map { |x, y, z| Riggle::Vec3.new(x: x, y: y, z: z) }
     bounds = Riggle::Primitive.new(positions: positions, indices: [0, 1, 2, 2, 1, 0]).bounds

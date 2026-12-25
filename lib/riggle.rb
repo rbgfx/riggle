@@ -838,9 +838,28 @@ module Riggle
       colors = {}
       uvs = []
       normal_values = []
+      # One group for each material, and more for its lines and points.
       groups = Hash.new { |hash, key| hash[key] = { tokens: {}, vertices: {}, positions: [], colors: [], uvs: [], normals: [], indices: [], faces: [] } }
       material_name = "default"
       materials = {}
+      read_corners = lambda do |fields, group|
+        tokens = group[:tokens]
+        fields.map do |token|
+          tokens[token] || begin
+            key = parse_vertex(token, positions.length, uvs.length, normal_values.length)
+            index = group[:vertices][key] ||= begin
+              group[:positions] << positions[key[0]]
+              group[:colors] << colors[key[0]]
+              group[:uvs] << (key[1] && uvs[key[1]])
+              group[:normals] << (key[2] && normal_values[key[2]])
+              group[:vertices].length
+            end
+            # A negative index counts from the vertices read so far, so its meaning changes.
+            tokens[token] = index unless token.include?("-")
+            index
+          end
+        end
+      end
       text.each_line do |line|
         fields = line.split
         case fields.shift
@@ -857,22 +876,7 @@ module Riggle
         when "f"
           raise ArgumentError, "OBJ face needs at least three vertices" if fields.length < 3
           group = groups[material_name]
-          tokens = group[:tokens]
-          face = fields.map do |token|
-            tokens[token] || begin
-              key = parse_vertex(token, positions.length, uvs.length, normal_values.length)
-              index = group[:vertices][key] ||= begin
-                group[:positions] << positions[key[0]]
-                group[:colors] << colors[key[0]]
-                group[:uvs] << (key[1] && uvs[key[1]])
-                group[:normals] << (key[2] && normal_values[key[2]])
-                group[:vertices].length
-              end
-              # A negative index counts from the vertices read so far, so its meaning changes.
-              tokens[token] = index unless token.include?("-")
-              index
-            end
-          end
+          face = read_corners.call(fields, group)
           triangles = if triangulate && face.length > 3
             (1...face.length - 1).map { |index| [face[0], face[index], face[index + 1]] }
           else
@@ -882,11 +886,21 @@ module Riggle
             group[:faces] << triangle
             group[:indices].concat(triangle)
           end
+        when "l"
+          group = groups[[material_name, :lines]]
+          group[:indices].concat(read_corners.call(fields, group).each_cons(2).to_a.flatten)
+        when "p"
+          group = groups[[material_name, :points]]
+          group[:indices].concat(read_corners.call(fields, group))
         end
       end
+      # A file with nothing but vertices is a point cloud.
+      groups[["default", :points]].update(positions: positions, colors: positions.each_index.map { |index| colors[index] }, indices: positions.each_index.to_a) if groups.empty? && positions.any?
       smooth = Normals.smooth(groups.values.map { |group| [group[:positions], group[:vertices].keys.map(&:first), group[:faces]] }) if %i[smooth force_smooth].include?(normals)
-      primitives = groups.map do |name, group|
+      primitives = groups.map do |(name, mode), group|
         primitive = Primitive.new(positions: group[:positions], colors: group[:colors].compact.empty? ? nil : group[:colors], uvs: group[:uvs].compact.empty? ? nil : group[:uvs], normals: group[:normals].compact.empty? ? nil : group[:normals], indices: group[:indices], material: materials[name] || Material.new(name: name, base_color_factor: [1, 1, 1, 1]))
+        next primitive.tap { |shape| shape.mode = mode } if mode
+
         primitive.normals = group[:vertices].keys.map { |key| smooth[key[0]] } if (normals == :smooth && primitive.normals.nil?) || normals == :force_smooth
         normals == :flat ? Normals.flat(primitive, group[:faces]) : primitive
       end

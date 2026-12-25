@@ -155,7 +155,8 @@ without compression. A file that requires a material extension that Riggle does 
 such as a clear coat, loads with a warning and without that effect.
 
 `primitive.mode` is `:triangles`, `:lines`, or `:points`, and says how to read
-`primitive.indices`. glTF files can mix them. OBJ and STL files hold only `:triangles`.
+`primitive.indices`. glTF and OBJ files can mix them. STL files hold only `:triangles`,
+and an OBJ or PLY file with nothing but vertices is one primitive of `:points`.
 Texture coordinates start at the top left of the image for every format, as in
 RBGL.
 

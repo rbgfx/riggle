@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Read the lines (`l`) and points (`p`) of OBJ files as primitives with the mode `:lines` or `:points`, and OBJ files with nothing but vertices as points. They were left out, so such a model was empty.
+
 ## [0.5.0] - 2026-12-25
 
 - Read the lights of glTF files (`KHR_lights_punctual`) with `scene.lights`. Files that require this extension did not load.
