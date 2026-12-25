@@ -1219,6 +1219,57 @@ RSpec.describe Riggle do
     end
   end
 
+  it "writes a posed scene with its materials and textures as a GLB file" do
+    points = [[9, 9, 9], [0, 0, 0], [2, 0, 0], [0, 2, 0]].map { |x, y, z| Riggle::Vec3.new(x: x, y: y, z: z) }
+    up = Array.new(4) { Riggle::Vec3.new(x: 0, y: 0, z: 1) }
+    uvs = [[0, 0], [0, 0.25], [1, 0], [0, 1]].map { |x, y| Riggle::Vec2.new(x: x, y: y) }
+    colors = Array.new(4) { |index| Riggle::Color.new(r: 1, g: index / 4.0, b: 0, a: 1) }
+    image = Riggle::TextureRef.new(image: Tessel::Image.new(2, 1, fill: "#ff8000"))
+    glass = Riggle::Material.new(name: "Glass", base_color_factor: [1, 0, 0, 0.5], base_color_texture: image, emissive: [0, 2, 4], emissive_texture: image,
+                                 metallic: 0.25, roughness: 0.5, alpha_mode: "MASK", alpha_cutoff: 0.25, double_sided: true, unlit: true, transmission: 0.5, ior: 1.25)
+    faint = Riggle::Material.new(name: "Faint", base_color_factor: [1, 1, 1, 0.5])
+    painted = Riggle::Primitive.new(positions: points, normals: up, uvs: uvs, colors: colors, indices: [1, 2, 3], material: glass)
+    dots = Riggle::Primitive.new(positions: points.first(2), mode: :points)
+    lines = Riggle::Primitive.new(positions: points, indices: [1, 2], mode: :lines, material: faint)
+    node = Riggle::Node.new(mesh: Riggle::Mesh.new(primitives: [painted, dots, lines]), children: [], translation: Riggle::Vec3.new(x: 5, y: 0, z: 0))
+    scene = Riggle::Scene.new(meshes: [node.mesh], nodes: [node], scenes: [Riggle::SubScene.new(nodes: [0])])
+
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "part.glb")
+      expect(scene.write_glb(path)).to eq(path)
+      first, second, third = Riggle.load(path).world_primitives
+      expect(first.positions.map(&:to_a)).to eq([[5, 0, 0], [7, 0, 0], [5, 2, 0]])
+      expect(first.normals.map(&:to_a).uniq).to eq([[0, 0, 1]])
+      expect(first.uvs.map(&:to_a)).to eq([[0, 0.25], [1, 0], [0, 1]])
+      expect(first.colors.map(&:to_a)).to eq([[1, 0.25, 0, 1], [1, 0.5, 0, 1], [1, 0.75, 0, 1]])
+      textures = %i[base_color_texture emissive_texture]
+      expect(first.material.to_h.except(*textures)).to eq(glass.to_h.except(*textures))
+      expect(textures.map { |name| first.material[name].image.to_rgba_bytes }).to eq([image.image.to_rgba_bytes] * 2)
+      expect([second.mode, second.positions.map(&:to_a)]).to eq([:points, [[14, 9, 9], [5, 0, 0]]])
+      expect(third.to_h.values_at(:mode, :indices)).to eq([:lines, [0, 1]])
+      expect(third.material.to_h.values_at(:alpha_mode, :metallic, :roughness)).to eq(["BLEND", 0, 1])
+
+      node.mesh.primitives = []
+      expect { scene.write_glb(path) }.to raise_error(ArgumentError, /nothing to write/)
+    end
+  end
+
+  it "copies the texture files of an OBJ model into a GLB file" do
+    Dir.mktmpdir do |directory|
+      write = ->(name, text) { File.join(directory, name).tap { |path| File.binwrite(path, text) } }
+      path = write.call("sign.obj", "mtllib sign.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nusemtl a\nf 1/1 2/1 3/1\nusemtl b\nf 1/1 2/1 3/1\nusemtl c\nf 1/1 2/1 3/1\n")
+      write.call("sign.mtl", "newmtl a\nmap_Kd a.png\nnewmtl b\nmap_Kd b.ppm\nnewmtl c\nmap_Kd lost.png\n")
+      png = File.binread(write.call("a.png", Tessel::PNG.encode(Tessel::Image.new(2, 2, fill: "#336699"), metadata: { "Title" => "kept" })))
+      Tessel::Image.new(1, 1, fill: "#ff0000").write(File.join(directory, "b.ppm"))
+
+      target = File.join(directory, "sign.glb")
+      expect { Riggle.load(path).write_glb(target) }.to output(/left out a texture.*lost\.png/).to_stderr
+      expect(File.binread(target)).to include(png)
+      images = Riggle.load(target).materials.map { |material| material.base_color_texture&.image }
+      expect(images.map { |image| image && [image.width, *image[0, 0]] }).to eq([[2, 51, 102, 153, 255], [1, 255, 0, 0, 255], nil])
+    end
+  end
+
   describe "STL files" do
     corners = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 0], [0, 1, 0], [0, 0, 1]]
     text = lambda do |points|

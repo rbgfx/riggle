@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Write any model in its current pose with its materials and textures as a GLB file with `Scene#write_glb`, for example to show an OBJ model or a scan on a web page.
+
 ## [0.6.0] - 2026-12-25
 
 - Load glTF files with meshopt compression (`EXT_meshopt_compression` and `KHR_meshopt_compression`), as gltfpack writes them. They raised `UnsupportedError`.

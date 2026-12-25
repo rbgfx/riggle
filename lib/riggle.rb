@@ -643,6 +643,9 @@ module Riggle
     # Writes the triangles and points in world space, in the current pose, with their colors as a binary PLY file.
     def write_ply(path) = PLY.write(path, world_primitives)
 
+    # Writes everything in world space, in the current pose, with materials and textures as a GLB file.
+    def write_glb(path) = GLB.write(path, world_primitives)
+
     def world_matrix(node)
       if node.is_a?(Integer)
         index = node
@@ -1417,3 +1420,4 @@ end
 require_relative "riggle/meshopt"
 require_relative "riggle/stl"
 require_relative "riggle/ply"
+require_relative "riggle/glb"
