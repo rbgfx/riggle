@@ -872,6 +872,8 @@ module Riggle
       KHR_materials_unlit KHR_mesh_quantization KHR_texture_transform
     ].freeze
     MODES = %i[points lines lines lines triangles triangles triangles].each_with_index.to_h { |mode, index| [index, mode] }.freeze
+    # An accessor without a buffer view holds zeros, so a tiny file could ask for any amount of memory.
+    MAX_EMPTY_COUNT = 10_000_000
     IMAGE_TYPES = { /\A\xFF\xD8\xFF/n => "JPEG", /\ARIFF.{4}WEBP/mn => "WebP", /\A\xABKTX/n => "KTX" }.freeze
     FORMATS = { 5120 => "c", 5121 => "C", 5122 => "s<", 5123 => "S<", 5125 => "L<", 5126 => "e" }.freeze
 
@@ -931,6 +933,8 @@ module Riggle
           read_values.call(view, definition.fetch("byteOffset", 0), count, format, item_size, components)
         else
           raise ArgumentError, "glTF accessor count is missing" unless count
+          raise ArgumentError, "invalid glTF accessor count" unless count.is_a?(Integer) && count.between?(0, MAX_EMPTY_COUNT)
+
           Array.new(count) { components == 1 ? 0 : Array.new(components, 0) }
         end
         values.map! { |value| normalize(value, definition["componentType"]) } if definition["normalized"]
@@ -1119,6 +1123,12 @@ module Riggle
       end
       default_scene = json.key?("scene") ? reference.call(scenes, json["scene"], "scene") : scenes.first
       Scene.new(meshes: meshes, nodes: nodes, materials: materials, animations: animations, skins: skins, scenes: scenes, default_scene: default_scene)
+    rescue JSON::ParserError => e
+      raise ArgumentError, "invalid glTF JSON: #{e.message}"
+    rescue KeyError => e
+      raise ArgumentError, "invalid glTF: #{e.key} is missing"
+    rescue NoMethodError, TypeError => e
+      raise ArgumentError, "invalid glTF: a value has the wrong type (#{e.message})"
     end
 
     def camera(definition)

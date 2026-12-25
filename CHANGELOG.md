@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+- Raise `ArgumentError` with the reason for broken glTF files. Broken JSON, missing properties, and values of a wrong type raised `JSON::ParserError`, `KeyError`, or `NoMethodError`.
+- Refuse glTF accessors that have no data but claim more than 10 million elements, which filled the memory.
+
 ## [0.3.0] - 2026-12-25
 
 - Read `unlit`, `double_sided`, and `alpha_cutoff` of glTF materials. Files that require `KHR_materials_unlit` failed to load.

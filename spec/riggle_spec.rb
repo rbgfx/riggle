@@ -279,10 +279,17 @@ RSpec.describe Riggle do
       [/no POSITION attribute/, ->(json) { json["meshes"][0]["primitives"][0]["attributes"] = {} }],
       [/NORMAL count does not match POSITION/, ->(json) { json["meshes"][0]["primitives"][0]["attributes"]["NORMAL"] = 2 }],
       [/accessor component type: 5124/, ->(json) { json["accessors"][0]["componentType"] = 5124 }],
-      [/accessor type: "VEC5"/, ->(json) { json["accessors"][1]["type"] = "VEC5"; json["meshes"][0]["primitives"][0]["indices"] = 1 }]
+      [/accessor type: "VEC5"/, ->(json) { json["accessors"][1]["type"] = "VEC5"; json["meshes"][0]["primitives"][0]["indices"] = 1 }],
+      [/primitives is missing/, ->(json) { json["meshes"][0].delete("primitives") }],
+      [/byteLength is missing/, ->(json) { json["bufferViews"][0].delete("byteLength") }],
+      [/wrong type/, ->(json) { json["meshes"] = 3 }],
+      [/wrong type/, ->(json) { json["accessors"][0] = "x" }],
+      [/invalid glTF accessor count/, ->(json) { json["accessors"][0] = { "componentType" => 5126, "count" => 10**12, "type" => "VEC3" } }]
     ]
     Dir.mktmpdir do |directory|
       path = File.join(directory, "malformed.gltf")
+      File.write(path, JSON.generate(document)[0..-3])
+      expect { Riggle.load(path) }.to raise_error(ArgumentError, /invalid glTF JSON/)
       changes.each do |message, change|
         invalid = JSON.parse(JSON.generate(document))
         change.call(invalid)
