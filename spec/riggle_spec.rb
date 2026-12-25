@@ -1,8 +1,23 @@
 # frozen_string_literal: true
 
+require "pp"
+
 RSpec.describe Riggle do
   it "has a version number" do
     expect(Riggle::VERSION).not_to be nil
+  end
+
+  it "describes models without their vertices at a prompt" do
+    vertices = [[0, 0, 0], [1, 0, 0], [0, 1, 0]].map { |x, y, z| Riggle::Vec3.new(x: x, y: y, z: z) }
+    primitive = Riggle::Primitive.new(positions: vertices, normals: vertices, indices: [0, 1, 2])
+    channel = Riggle::Channel.new(node_index: 2, path: "rotation", times: [0.0, 1.0], values: [[0, 0, 0, 1]] * 2)
+    scene = Riggle::Scene.new(meshes: [Riggle::Mesh.new(primitives: [primitive])])
+
+    expect(primitive.inspect).to eq("#<Riggle::Primitive triangles positions=3 indices=3 with normals>")
+    expect(primitive.pretty_inspect).to eq("#{primitive.inspect}\n")
+    expect(Riggle::Primitive.new.inspect).to eq("#<Riggle::Primitive triangles positions=0 indices=0>")
+    expect(channel.inspect).to eq("#<Riggle::Channel rotation node=2 keys=2>")
+    expect(scene.inspect).to eq("#<Riggle::Scene meshes=1 nodes=0 materials=0 animations=0>")
   end
 
   it "loads OBJ faces and generates normals" do

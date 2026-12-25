@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Describe scenes, primitives, and animation channels in one line at a prompt, without all of their vertices and keys.
+
 ## [0.4.0] - 2026-12-25
 
 - Write any model in its current pose as an STL file with `Scene#write_stl`, or with its colors as a PLY file with `Scene#write_ply`.

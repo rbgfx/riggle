@@ -162,6 +162,16 @@ module Riggle
     remove_method :mode
     def mode = self[:mode] || :triangles
 
+    # The default output would hold every vertex.
+    def inspect
+      parts = %i[normals uvs colors joints targets].select { |name| self[name] }
+      "#<#{self.class} #{mode} positions=#{positions&.length.to_i} indices=#{indices&.length.to_i}#{" with #{parts.join(", ")}" if parts.any?}>"
+    end
+    alias_method :to_s, :inspect
+
+    # Structs ignore inspect here, which IRB calls.
+    def pretty_print(printer) = printer.text(inspect)
+
     def morph(weights)
       return self unless targets && weights
       raise ArgumentError, "morph weights do not match targets" unless weights.length == targets.length
@@ -207,6 +217,9 @@ module Riggle
     def initialize(node_index:, path:, times:, values:, interpolation: "LINEAR")
       @node_index, @path, @times, @values, @interpolation = node_index, path.to_sym, times, values, interpolation
     end
+
+    # The default output would hold every key.
+    def inspect = "#<#{self.class} #{path} node=#{node_index.inspect} keys=#{times.length}>"
 
     def sample(time, loop: false)
       return value_at(0) if @times.empty?
@@ -564,6 +577,11 @@ module Riggle
       @scenes = scenes
       @default_scene = default_scene
       @rest = nodes.map { |node| REST.keys.to_h { |path| [path, node[path].dup] } }
+    end
+
+    # The default output would hold every vertex.
+    def inspect
+      "#<#{self.class} meshes=#{meshes.length} nodes=#{nodes.length} materials=#{materials.length} animations=#{animations.length}>"
     end
 
     def each_mesh(sub_scene = default_scene)
