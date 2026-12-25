@@ -54,7 +54,7 @@ gem install riggle
 
 - Ruby 3.1 or newer.
 - RBGL is optional and only needed when using the RBGL adapter.
-- [Tessel](https://github.com/rbgfx/tessel) is optional and only needed to decode glTF images. Pass `load_images: false` to load without it. Tessel does not decode JPEG or WebP. Riggle prints a warning that names such images and loads the rest of the file.
+- [Tessel](https://github.com/rbgfx/tessel) is optional and only needed to decode glTF images. Pass `load_images: false` to load without it. JPEG images need Tessel 0.5 or newer, and no version decodes WebP. Riggle prints a warning that names the images it cannot decode and loads the rest of the file.
 
 ## Quick Start
 
@@ -251,7 +251,7 @@ glTF material is a `Tessel::Image` in
 `base_color_texture.image`. `primitive.uvs` already includes the offset, rotation,
 and scale of `KHR_texture_transform`, so you can sample the image with them
 directly. `image` is `nil` for an image that was not loaded and for OBJ materials,
-and `path` still names an external file. To see the texture of a model with JPEG
+and `path` still names an external file. To see the texture of a model with WebP
 images, convert the images to PNG and change their `uri` in the glTF file.
 
 When RBGL is available, convert a primitive with:

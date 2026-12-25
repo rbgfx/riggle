@@ -247,7 +247,8 @@ RSpec.describe Riggle do
   it "loads geometry and names the images it cannot decode" do
     require "tessel"
     points = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0].pack("e*")
-    jpeg = "\xFF\xD8\xFF\xE0rest".b
+    # No version of Tessel reads arithmetic coding.
+    jpeg = "\xFF\xD8\xFF\xC9\0\2".b
     bytes = points + jpeg
     pixel = Dir.mktmpdir { |directory| Tessel::Image.new(1, 1, fill: [1, 2, 3, 255]).write(File.join(directory, "a.png")) && File.binread(File.join(directory, "a.png")) }
     uri = ->(type, data) { "data:#{type};base64,#{[data].pack("m0")}" }
