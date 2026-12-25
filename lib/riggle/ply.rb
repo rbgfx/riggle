@@ -77,7 +77,7 @@ module Riggle
 
     # Returns the byte order, the elements, where the data starts, and the line ending.
     def header(data)
-      match = data.match(/\Aply[ \t]*(\r\n|\r|\n)(.*?\1)?end_header[ \t]*\1/mn)
+      match = data.match(/\Aply[ \t]*(\r\n|\r|\n)(.*?\1)?end_header[ \t]*(?:\1|\r\n)/mn)
       raise ArgumentError, "not a PLY file" unless match
 
       order = :missing

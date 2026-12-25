@@ -840,6 +840,20 @@ RSpec.describe Riggle do
     end
   end
 
+  it "reads OBJ files that number missing attributes or use UTF-16" do
+    text = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1/1/1 2/2/2 3/3/3\n"
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "model.obj")
+      [text, "\uFEFF#{text}".encode(Encoding::UTF_16BE), "\uFEFF#{text}".encode(Encoding::UTF_16LE)].each do |bytes|
+        File.binwrite(path, bytes)
+        primitive = Riggle.load(path).meshes.first.primitives.first
+        expect([primitive.positions.length, primitive.indices, primitive.uvs, primitive.normals]).to eq([3, [0, 1, 2], nil, nil])
+      end
+      File.write(path, "vt 0 0\n#{text}")
+      expect { Riggle.load(path) }.to raise_error(ArgumentError, /out of range/)
+    end
+  end
+
   it "bounds the vertices that a primitive draws" do
     positions = [[-1, 2, 0], [3, 0, 1], [0, 1, -5], [100, 100, 100]].map { |x, y, z| Riggle::Vec3.new(x: x, y: y, z: z) }
     bounds = Riggle::Primitive.new(positions: positions, indices: [0, 1, 2, 2, 1, 0]).bounds
@@ -1240,6 +1254,7 @@ RSpec.describe Riggle do
 
     { "text" => text, "text with CRLF" => text.gsub("\n", "\r\n"),
       "little endian" => format(header, "binary_little_endian") + binary.call("<", "e", "E"),
+      "mixed line ending" => format(header, "binary_little_endian").sub(/\n\z/, "\r\n") + binary.call("<", "e", "E"),
       "big endian" => format(header, "binary_big_endian") + binary.call(">", "g", "G") }.each do |name, data|
       it "loads #{name} files" do
         primitive = load_ply(data).meshes.first.primitives.first

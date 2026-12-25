@@ -901,6 +901,9 @@ module Riggle
         raise ArgumentError, "invalid OBJ vertex: #{token}" unless text.match?(/\A-?\d+\z/)
         value = text.to_i
         count = [position_count, uv_count, normal_count][index]
+        # Some programs number texture coordinates and normals that they do not write.
+        next nil if index.positive? && count.zero?
+
         resolved = value.negative? ? count + value : value - 1
         raise ArgumentError, "OBJ index out of range: #{token}" unless resolved.between?(0, count - 1)
         resolved
@@ -1361,7 +1364,8 @@ module Riggle
 
   def self.read_text(path)
     text = File.read(path, mode: "rb:BOM|UTF-8")
-    text.valid_encoding? ? text : text.force_encoding(Encoding::ISO_8859_1).encode(Encoding::UTF_8)
+    # The byte order mark can also select UTF-16.
+    text.valid_encoding? ? text.encode(Encoding::UTF_8) : text.force_encoding(Encoding::ISO_8859_1).encode(Encoding::UTF_8)
   end
 
   module_function
