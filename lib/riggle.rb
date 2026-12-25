@@ -200,7 +200,8 @@ module Riggle
     end
   end
   Mesh = Struct.new(:name, :primitives, :weights, keyword_init: true)
-  Node = Struct.new(:name, :children, :mesh, :translation, :rotation, :scale, :matrix, :skin, :weights, :camera, :light, keyword_init: true)
+  # A hidden node hides its descendants too, but no cameras.
+  Node = Struct.new(:name, :children, :mesh, :translation, :rotation, :scale, :matrix, :skin, :weights, :camera, :light, :hidden, keyword_init: true)
   # Looks along the negative Z axis of its matrix. Orthographic cameras have a width and height
   # instead of a fov, which is the vertical angle in radians.
   Camera = Struct.new(:name, :type, :fov, :width, :height, :aspect, :near, :far, :matrix, keyword_init: true) do
@@ -343,8 +344,7 @@ module Riggle
     end
     private_class_method :check_joints
 
-    def skin_matrices(skin, scene)
-      world = scene.world_matrices
+    def skin_matrices(skin, scene, world = scene.world_matrices)
       skin.joints.map.with_index do |joint, index|
         matrix = joint.is_a?(Integer) && joint >= 0 && world[joint] || scene.world_matrix(joint)
         matrix * (skin.inverse_bind_matrices&.[](index) || Mat4.identity)
@@ -599,17 +599,21 @@ module Riggle
     end
 
     # Returns the cameras of a scene where their nodes are placed in the current pose.
-    def cameras(sub_scene = default_scene) = placed(:camera, sub_scene)
+    def cameras(sub_scene = default_scene) = placed(:camera, sub_scene, hidden: true)
 
     # Returns the lights of a scene where their nodes are placed in the current pose.
     def lights(sub_scene = default_scene) = placed(:light, sub_scene)
 
     def bounds(sub_scene = default_scene)
+      skinned = skinned_matrices
       boxes = each_mesh(sub_scene).flat_map do |mesh, matrix, node|
         mesh.primitives.filter_map do |primitive|
-          posed = node ? primitive.morph(node.weights) : primitive
-          positions = Skinning.apply(posed, node&.skin && @skins[node.skin], self)
-          Primitive.new(positions: positions.map { |position| matrix.transform(position) }, indices: primitive.indices).bounds
+          posed = (node ? primitive.morph(node.weights) : primitive).dup
+          posed.normals = nil
+          next Skinning.deform(posed, skinned[node.skin]).bounds if node&.skin
+
+          posed.positions = posed.positions.map { |position| matrix.transform(position) }
+          posed.bounds
         end
       end
       Bounds.around(boxes.flat_map(&:to_a))
@@ -617,7 +621,7 @@ module Riggle
 
     # Returns each primitive morphed, skinned, and moved to world space, in the current pose.
     def world_primitives(sub_scene = default_scene)
-      skinned = Hash.new { |matrices, index| matrices[index] = Skinning.skin_matrices(@skins[index], self) }
+      skinned = skinned_matrices
       each_mesh(sub_scene).flat_map do |mesh, matrix, node|
         next mesh.primitives unless node
 
@@ -705,10 +709,16 @@ module Riggle
 
     private
 
+    # Returns the joint matrices of each skin, which are calculated when they are first used.
+    def skinned_matrices
+      world = nil
+      Hash.new { |matrices, index| matrices[index] = Skinning.skin_matrices(@skins[index], self, world ||= world_matrices) }
+    end
+
     # Copies what the attribute of each node holds, with the matrix of the node.
-    def placed(attribute, sub_scene)
+    def placed(attribute, sub_scene, hidden: false)
       items = []
-      each_node(sub_scene) do |node, matrix|
+      each_node(sub_scene, hidden: hidden) do |node, matrix|
         item = node[attribute]
         items << item.dup.tap { |copy| copy.matrix = matrix } if item
       end
@@ -724,11 +734,13 @@ module Riggle
       from.zip(to).map { |left, right| left + (right - left) * weight }
     end
 
-    def each_node(sub_scene)
+    def each_node(sub_scene, hidden: false)
       matrices = world_matrices
       pending = (sub_scene ? sub_scene.nodes : @nodes.each_index.to_a - @nodes.flat_map { |node| node.children.to_a }).reverse
       until pending.empty?
         index = pending.pop
+        next if @nodes[index].hidden && !hidden
+
         yield @nodes[index], matrices[index]
         pending.concat(@nodes[index].children.to_a.reverse)
       end
@@ -943,7 +955,7 @@ module Riggle
     COMPONENTS = { "SCALAR" => 1, "VEC2" => 2, "VEC3" => 3, "VEC4" => 4, "MAT2" => 4, "MAT3" => 9, "MAT4" => 16 }.freeze
     EXTENSIONS = %w[
       KHR_lights_punctual KHR_materials_emissive_strength KHR_materials_ior KHR_materials_pbrSpecularGlossiness KHR_materials_transmission
-      KHR_materials_unlit KHR_mesh_quantization KHR_texture_transform
+      KHR_materials_unlit KHR_mesh_quantization KHR_node_visibility KHR_texture_transform
     ].freeze
     MODES = %i[points lines lines lines triangles triangles triangles].each_with_index.to_h { |mode, index| [index, mode] }.freeze
     # An accessor without a buffer view holds zeros, so a tiny file could ask for any amount of memory.
@@ -955,7 +967,10 @@ module Riggle
       json, binary = document(path)
       raise UnsupportedError, "glTF 2.x is required" unless json.dig("asset", "version").to_s.match?(/\A2\./)
       unsupported = json.fetch("extensionsRequired", []) - EXTENSIONS
+      # Without these extensions, a model has the right shape and simpler materials.
+      materials, unsupported = unsupported.partition { |name| name.start_with?("KHR_materials_") }
       raise UnsupportedError, "required glTF extensions are not supported: #{unsupported.join(", ")}" unless unsupported.empty?
+      warn "Riggle: #{File.basename(path)}: ignored material extensions: #{materials.join(", ")}" if materials.any?
       reference = lambda do |items, index, kind|
         raise ArgumentError, "invalid glTF #{kind} index" unless index.is_a?(Integer) && index.between?(0, items.length - 1)
 
@@ -1164,7 +1179,7 @@ module Riggle
         matrix = node["matrix"]&.each_slice(4)&.to_a
         mesh = reference.call(meshes, node["mesh"], "mesh") if node.key?("mesh")
         light = node.dig("extensions", "KHR_lights_punctual")&.then { |extension| reference.call(lights, extension["light"], "light") }
-        Node.new(name: node["name"], children: children, mesh: mesh, weights: (node["weights"] || mesh&.weights)&.dup, translation: Vec3.new(x: translation[0], y: translation[1], z: translation[2]), rotation: Quat.new(x: rotation[0], y: rotation[1], z: rotation[2], w: rotation[3]), scale: Vec3.new(x: scale[0], y: scale[1], z: scale[2]), matrix: matrix && Mat4.new(matrix.transpose.flatten), skin: node["skin"], camera: node.key?("camera") ? reference.call(cameras, node["camera"], "camera") : nil, light: light)
+        Node.new(name: node["name"], children: children, mesh: mesh, weights: (node["weights"] || mesh&.weights)&.dup, translation: Vec3.new(x: translation[0], y: translation[1], z: translation[2]), rotation: Quat.new(x: rotation[0], y: rotation[1], z: rotation[2], w: rotation[3]), scale: Vec3.new(x: scale[0], y: scale[1], z: scale[2]), matrix: matrix && Mat4.new(matrix.transpose.flatten), skin: node["skin"], camera: node.key?("camera") ? reference.call(cameras, node["camera"], "camera") : nil, light: light, hidden: node.dig("extensions", "KHR_node_visibility", "visible") == false)
       end
       skins = skin_definitions.map do |skin|
         joints = skin.fetch("joints")

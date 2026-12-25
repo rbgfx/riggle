@@ -794,6 +794,52 @@ RSpec.describe Riggle do
     end
   end
 
+  it "leaves out hidden nodes and what is below them, except for cameras" do
+    hide = ->(value) { { "extensions" => { "KHR_node_visibility" => { "visible" => value } } } }
+    bytes = [0, 0, 0, 1, 0, 0, 0, 1, 0].pack("e*")
+    document = {
+      "asset" => { "version" => "2.0" }, "extensionsRequired" => ["KHR_node_visibility"],
+      "buffers" => [{ "uri" => "data:application/octet-stream;base64,#{[bytes].pack("m0")}", "byteLength" => 36 }],
+      "bufferViews" => [{ "buffer" => 0, "byteLength" => 36 }],
+      "accessors" => [{ "bufferView" => 0, "componentType" => 5126, "count" => 3, "type" => "VEC3" }],
+      "extensions" => { "KHR_lights_punctual" => { "lights" => [{ "type" => "point" }] } },
+      "cameras" => [{ "type" => "perspective", "perspective" => { "yfov" => 1, "znear" => 0.1 } }],
+      "meshes" => [{ "primitives" => [{ "attributes" => { "POSITION" => 0 } }] }],
+      "nodes" => [{ "mesh" => 0, "children" => [1, 2], **hide.call(false) },
+                  { "mesh" => 0, "translation" => [5, 0, 0], **hide.call(true) },
+                  { "camera" => 0, "extensions" => { "KHR_lights_punctual" => { "light" => 0 } } },
+                  { "mesh" => 0, "translation" => [9, 0, 0] }]
+    }
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "hidden.gltf")
+      File.write(path, JSON.generate(document))
+      scene = Riggle.load(path)
+      corners = -> { scene.world_primitives.map { |primitive| primitive.positions.first.x } }
+
+      expect(scene.nodes.map(&:hidden)).to eq([true, false, false, false])
+      expect(corners.call).to eq([9.0])
+      expect(scene.bounds.to_a.map(&:x)).to eq([9.0, 10.0])
+      expect([scene.lights.length, scene.cameras.length]).to eq([0, 1])
+
+      scene.nodes[0].hidden = false
+      scene.nodes[3].hidden = true
+      expect(corners.call).to eq([0.0, 5.0])
+      expect(scene.lights.length).to eq(1)
+    end
+  end
+
+  it "loads files that require unknown material extensions with a warning" do
+    document = { "asset" => { "version" => "2.0" }, "extensionsRequired" => ["KHR_materials_clearcoat"], "nodes" => [{ "name" => "car" }] }
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "car.gltf")
+      File.write(path, JSON.generate(document))
+      expect { expect(Riggle.load(path).nodes.first.name).to eq("car") }.to output("Riggle: car.gltf: ignored material extensions: KHR_materials_clearcoat\n").to_stderr
+
+      File.write(path, JSON.generate(document.merge("extensionsRequired" => %w[KHR_materials_clearcoat KHR_draco_mesh_compression])))
+      expect { Riggle.load(path) }.to raise_error(Riggle::UnsupportedError, /supported: KHR_draco_mesh_compression\z/)
+    end
+  end
+
   it "bounds the vertices that a primitive draws" do
     positions = [[-1, 2, 0], [3, 0, 1], [0, 1, -5], [100, 100, 100]].map { |x, y, z| Riggle::Vec3.new(x: x, y: y, z: z) }
     bounds = Riggle::Primitive.new(positions: positions, indices: [0, 1, 2, 2, 1, 0]).bounds

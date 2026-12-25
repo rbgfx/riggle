@@ -137,13 +137,22 @@ end
 The intensity is in lux for `:directional` and in candela for the others, so divide it by
 the square of the distance. `range` is the distance where the light ends, or `nil`.
 
+Set `hidden` of a node to leave out its mesh, its light, and everything below it. Riggle
+also sets it for the nodes that a glTF file hides with `KHR_node_visibility`:
+
+~~~ruby
+scene.nodes.find { |node| node.name == "Roof" }.hidden = true
+scene.write_stl("open_house.stl")
+~~~
+
 `primitive.colors` holds the vertex colors, as `r`, `g`, `b`, and `a` from 0 to 1, or is
 `nil`. Riggle reads `COLOR_0` of glTF files, the colors of PLY files, and the three
 numbers after the position in OBJ files. Multiply them by the base color of the material.
 
 Riggle does not decode geometry with Draco or meshopt compression. Loading such a file
 raises `Riggle::UnsupportedError` with the name of the extension. Export the file again
-without compression.
+without compression. A file that requires a material extension that Riggle does not know,
+such as a clear coat, loads with a warning and without that effect.
 
 `primitive.mode` is `:triangles`, `:lines`, or `:points`, and says how to read
 `primitive.indices`. glTF files can mix them. OBJ and STL files hold only `:triangles`.

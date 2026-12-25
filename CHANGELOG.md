@@ -3,6 +3,9 @@
 ## [Unreleased]
 
 - Read the lights of glTF files (`KHR_lights_punctual`) with `scene.lights`. Files that require this extension did not load.
+- Hide a node and everything below it with `node.hidden = true`. Nodes that a glTF file hides (`KHR_node_visibility`) are hidden too. Files that require this extension did not load.
+- Load glTF files that require an unknown material extension, such as `KHR_materials_clearcoat`, with a warning. They raised `UnsupportedError`.
+- Speed up `world_primitives` and `bounds` for scenes with many skins. A sample with 84 skins and 924 nodes takes about 0.02 seconds in place of 0.75.
 - Describe scenes, primitives, and animation channels in one line at a prompt, without all of their vertices and keys.
 
 ## [0.4.0] - 2026-12-25
