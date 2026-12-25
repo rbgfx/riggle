@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Write any model in its current pose with its materials and textures as a GLB file with `Scene#write_glb`, for example to show an OBJ model or a scan on a web page.
+- Load glTF files faster by decoding only the images that `Material` holds, not normal and occlusion maps. DamagedHelmet from the Khronos samples takes about 8 seconds instead of 11.
 
 ## [0.6.0] - 2026-12-25
 

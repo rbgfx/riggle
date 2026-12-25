@@ -275,6 +275,12 @@ RSpec.describe Riggle do
       expect(textures.map { |texture| texture.image&.[](0, 0) }).to eq([nil, nil, nil, [1, 2, 3, 255]])
       expect(textures.map(&:path)).to eq([File.join(directory, "bark.jpg"), nil, nil, nil])
       expect { Riggle.load(path, load_images: false) }.not_to output.to_stderr
+
+      # A normal map, which Riggle::Material leaves out, takes no time to decode.
+      document["materials"] = [{ "normalTexture" => { "index" => 0 }, "emissiveTexture" => { "index" => 3 } }]
+      File.write(path, JSON.generate(document))
+      expect { scene = Riggle.load(path) }.not_to output.to_stderr
+      expect(scene.materials.first.emissive_texture.image[0, 0]).to eq([1, 2, 3, 255])
     end
   end
 

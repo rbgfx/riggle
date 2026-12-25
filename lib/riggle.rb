@@ -1078,7 +1078,7 @@ module Riggle
         end
         values
       end
-      skipped = []
+      undecoded = {}.compare_by_identity
       image_refs = json.fetch("images", []).map.with_index do |image, index|
         uri = image["uri"]
         embedded = uri&.start_with?("data:")
@@ -1094,20 +1094,27 @@ module Riggle
         else
           buffers.fetch(view.fetch("buffer")).byteslice(view.fetch("byteOffset", 0), view.fetch("byteLength"))
         end
+        TextureRef.new(path: file, image: nil).tap { |ref| undecoded[ref] = [bytes, file ? uri : image["name"] || "image #{index}"] }
+      end
+      skipped = []
+      # Decodes only the images that a Material holds, because normal maps can take seconds.
+      decode = lambda do |ref|
+        bytes, name = undecoded.delete(ref)
+        next ref unless bytes
+
         require "tessel"
         begin
-          TextureRef.new(path: file, image: Tessel.decode(bytes))
+          ref.image = Tessel.decode(bytes)
         rescue Tessel::UnsupportedError
           type = IMAGE_TYPES.find { |signature, _name| bytes.b.match?(signature) }&.last || "unknown format"
-          skipped << "#{file ? uri : image["name"] || "image #{index}"} (#{type})"
-          TextureRef.new(path: file, image: nil)
+          skipped << "#{name} (#{type})"
         end
+        ref
       end
-      warn "Riggle: #{File.basename(path)}: skipped images that Tessel cannot decode: #{skipped.join(", ")}" if skipped.any?
       textures = json.fetch("textures", []).map { |texture| texture.key?("source") ? reference.call(image_refs, texture["source"], "image") : nil }
       materials = json.fetch("materials", []).map do |material|
         pbr = metallic_roughness(material)
-        texture = ->(mapping) { mapping && reference.call(textures, mapping["index"], "texture") }
+        texture = ->(mapping) { mapping && decode.call(reference.call(textures, mapping["index"], "texture")) }
         strength = material.dig("extensions", "KHR_materials_emissive_strength", "emissiveStrength")
         emissive = material["emissiveFactor"] || [0, 0, 0]
         Material.new(
@@ -1127,6 +1134,7 @@ module Riggle
           ior: material.dig("extensions", "KHR_materials_ior", "ior") || 1.5
         )
       end
+      warn "Riggle: #{File.basename(path)}: skipped images that Tessel cannot decode: #{skipped.join(", ")}" if skipped.any?
       meshes = json.fetch("meshes", []).map do |mesh|
         primitives = mesh.fetch("primitives").map do |primitive|
           mode = primitive["mode"] || 4
