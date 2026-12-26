@@ -1312,9 +1312,13 @@ module Riggle
     end
     private_class_method :transform_uvs
 
+    # Some exporters write names in another encoding, which must not keep the model from loading.
+    def parse_json(bytes) = JSON.parse(bytes.dup.force_encoding(Encoding::UTF_8).scrub)
+    private_class_method :parse_json
+
     def document(path)
       bytes = File.binread(path)
-      return [JSON.parse(bytes), nil] unless bytes.start_with?("glTF")
+      return [parse_json(bytes), nil] unless bytes.start_with?("glTF")
       raise ArgumentError, "invalid GLB" unless bytes.bytesize >= 12 && bytes.byteslice(4, 8).unpack("L<2") == [2, bytes.bytesize]
       cursor = 12
       json = nil
@@ -1325,7 +1329,7 @@ module Riggle
         raise ArgumentError, "truncated GLB chunk" if cursor + 8 + length > bytes.bytesize
         chunk = bytes.byteslice(cursor + 8, length)
         if type == 0x4E4F534A
-          json = JSON.parse(chunk)
+          json = parse_json(chunk)
         elsif type == 0x004E4942
           binary = chunk
         end

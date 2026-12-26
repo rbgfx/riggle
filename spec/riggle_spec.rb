@@ -35,6 +35,15 @@ RSpec.describe Riggle do
     expect(primitive.normals.first.to_a).to eq([0.0, 0.0, 1.0])
   end
 
+  it "reads glTF names that are not UTF-8" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "names.gltf")
+      File.binwrite(path, %({"asset":{"version":"2.0"},"nodes":[{"name":"Stra\xDFe"}],"scenes":[{"nodes":[0]}]}).b)
+
+      expect(Riggle.load(path).nodes.first.name).to eq("Stra\uFFFDe")
+    end
+  end
+
   it "reads a minimal glTF data URI" do
     values = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0].pack("e*")
     uri = "data:application/octet-stream;base64,#{[values].pack("m0")}"
