@@ -1269,6 +1269,52 @@ RSpec.describe Riggle do
     end
   end
 
+  it "writes any model as an OBJ file with its materials and textures" do
+    points = [[9, 9, 9], [0, 0, 0], [2, 0, 0], [0, 2, 0.125]].map { |x, y, z| Riggle::Vec3.new(x: x, y: y, z: z) }
+    up = [Riggle::Vec3.new(x: 0, y: 0, z: 1)] * 4
+    uvs = [[0, 0], [0, 0.25], [1, 0], [0, 1]].map { |x, y| Riggle::Vec2.new(x: x, y: y) }
+    colors = Array.new(4) { |index| Riggle::Color.new(r: 1, g: index / 4.0, b: 0, a: 1) }
+    images = ["#ff8000", "#0080ff"].map { |color| Riggle::TextureRef.new(image: Tessel::Image.new(2, 1, fill: color)) }
+    paint = Riggle::Material.new(name: "Red  paint", base_color_factor: [1, 0, 0, 0.5], base_color_texture: images[0], emissive: [0, 2, 4], emissive_texture: images[1], metallic: 0.25, roughness: 0.5)
+    other = Riggle::Material.new(name: "Red paint", base_color_factor: [0, 1, 0, 1])
+    parts = [
+      Riggle::Primitive.new(positions: points, normals: up, uvs: uvs, colors: colors, indices: [1, 2, 3], material: paint),
+      Riggle::Primitive.new(positions: points, normals: up, indices: [3, 2, 1], material: other),
+      Riggle::Primitive.new(positions: points.first(2), normals: up.first(2), mode: :points),
+      Riggle::Primitive.new(positions: points, normals: up, uvs: uvs, indices: [1, 2, 2, 3], mode: :lines, material: other),
+      Riggle::Primitive.new(positions: points, uvs: uvs, indices: [1, 2, 3]),
+      Riggle::Primitive.new(positions: [], indices: [])
+    ]
+    node = Riggle::Node.new(mesh: Riggle::Mesh.new(primitives: parts), children: [], translation: Riggle::Vec3.new(x: 5, y: 0, z: 0))
+    scene = Riggle::Scene.new(meshes: [node.mesh], nodes: [node], scenes: [Riggle::SubScene.new(nodes: [0])])
+
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "my part.obj")
+      expect(scene.write_obj(path)).to eq(path)
+      expect(Dir.children(directory)).to contain_exactly("my part.obj", "my part.mtl", "my part_1.png", "my part_2.png")
+      first, second, dots, lines, last = Riggle.load(path).world_primitives
+      expect(first.positions.map(&:to_a)).to eq([[5, 0, 0], [7, 0, 0], [5, 2, 0.125]])
+      expect(first.normals.map(&:to_a).uniq).to eq([[0, 0, 1]])
+      expect(first.uvs.map(&:to_a)).to eq([[0, 0.25], [1, 0], [0, 1]])
+      expect(first.colors.map(&:to_a)).to eq([[1, 0.25, 0, 1], [1, 0.5, 0, 1], [1, 0.75, 0, 1]])
+      expect(first.material.to_h.slice(:name, :base_color_factor, :emissive, :metallic, :roughness))
+        .to eq(name: "Red paint", base_color_factor: [1, 0, 0, 0.5], emissive: [0, 2, 4], metallic: 0.25, roughness: 0.5)
+      expect(%i[base_color_texture emissive_texture].map { |name| Tessel.read(first.material[name].path)[0, 0] }).to eq([[255, 128, 0, 255], [0, 128, 255, 255]])
+      expect([second.material.name, second.material.base_color_factor, second.uvs, second.positions.first.to_a]).to eq(["Red paint_2", [0, 1, 0, 1], nil, [5, 2, 0.125]])
+      expect([dots.mode, dots.positions.map(&:to_a)]).to eq([:points, [[14, 9, 9], [5, 0, 0]]])
+      expect([lines.mode, lines.indices, lines.uvs.map(&:to_a)]).to eq([:lines, [0, 1, 1, 2], [[0, 0.25], [1, 0], [0, 1]]])
+      expect([last.normals, last.material.name, last.uvs.length]).to eq([nil, "default", 3])
+
+      again = File.join(directory, "again.obj")
+      Riggle.load(path).write_obj(again)
+      expect(File.read(again).lines.drop(2)).to eq(File.read(path).lines.drop(2))
+      expect(File.binread(File.join(directory, "again_2.png"))).to eq(File.binread(File.join(directory, "my part_2.png")))
+
+      node.mesh.primitives = []
+      expect { scene.write_obj(path) }.to raise_error(ArgumentError, /nothing to write/)
+    end
+  end
+
   it "copies the texture files of an OBJ model into a GLB file" do
     Dir.mktmpdir do |directory|
       write = ->(name, text) { File.join(directory, name).tap { |path| File.binwrite(path, text) } }
@@ -1581,7 +1627,7 @@ RSpec.describe Riggle do
 
     it "names what is wrong" do
       {
-        ["convert", "tent.obj", "tent.fbx"] => "the output must end in .glb, .stl, or .ply",
+        ["convert", "tent.obj", "tent.fbx"] => "the output must end in .glb, .obj, .stl, or .ply",
         ["convert", "tent.obj", "tent.stl", "--time", "1"] => "the model has no animation",
         ["convert", "move.gltf", "move.stl", "--clip", "run"] => "unknown clip: run; the model has fall",
         ["convert", "tent.obj", "tent.stl", "--scale", "0"] => "--scale must be greater than 0",

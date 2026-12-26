@@ -12,10 +12,10 @@ USAGE = <<~TEXT
          riggle convert INPUT OUTPUT [--clip NAME] [--time SECONDS] [--scale N]
 
   info shows what is in OBJ, glTF, STL, and PLY files.
-  convert writes a GLB, STL, or PLY file, which the name of OUTPUT selects. --clip and --time
+  convert writes a GLB, OBJ, STL, or PLY file, which the name of OUTPUT selects. --clip and --time
   pose an animated model, and --scale 1000 turns meters into the millimeters of most 3D printers.
 TEXT
-WRITERS = { ".glb" => Riggle::GLB, ".stl" => Riggle::STL, ".ply" => Riggle::PLY }.freeze
+WRITERS = { ".glb" => Riggle::GLB, ".obj" => Riggle::OBJ, ".stl" => Riggle::STL, ".ply" => Riggle::PLY }.freeze
 
 def load(path, images: false)
   raise ArgumentError, "no such file: #{path}" unless File.file?(path)
@@ -80,8 +80,8 @@ begin
     raise ArgumentError, "--scale must be greater than 0" if scale && !scale.positive?
 
     input, output = ARGV
-    writer = WRITERS.fetch(File.extname(output).downcase) { raise ArgumentError, "the output must end in .glb, .stl, or .ply" }
-    scene = load(input, images: writer == Riggle::GLB)
+    writer = WRITERS.fetch(File.extname(output).downcase) { raise ArgumentError, "the output must end in .glb, .obj, .stl, or .ply" }
+    scene = load(input, images: [Riggle::GLB, Riggle::OBJ].include?(writer))
     pose(scene, clip, time || 0.0) if clip || time
     primitives = scene.world_primitives
     if scale

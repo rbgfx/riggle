@@ -103,7 +103,7 @@ module Riggle
 
     def texture(json, data, reference)
       bytes = image_bytes(reference)
-      return warn("Riggle: left out a texture that is missing or has an unknown format: #{reference.path || "in the model"}") unless bytes
+      return unless bytes
 
       type = IMAGE_TYPES.find { |signature, _type| bytes.start_with?(signature) }.last
       (json[:images] ||= []) << { bufferView: view(json, data, bytes), mimeType: type }
@@ -112,18 +112,18 @@ module Riggle
     end
     private_class_method :texture
 
-    # Copies the PNG or JPEG file of an image that is not loaded, and writes all others as PNG.
+    # Copies the PNG or JPEG file of an image that is not loaded, and writes all others as PNG. Warns about images that it cannot read.
     def image_bytes(reference)
       bytes = File.binread(reference.path) if !reference.image && reference.path && File.file?(reference.path)
-      return bytes if !reference.image && (bytes.nil? || bytes.start_with?(*IMAGE_TYPES.keys))
+      return bytes if !reference.image && bytes&.start_with?(*IMAGE_TYPES.keys)
 
       require "tessel"
       begin
-        Tessel::PNG.encode(reference.image || Tessel.decode(bytes))
+        return Tessel::PNG.encode(reference.image || Tessel.decode(bytes)) if reference.image || bytes
       rescue Tessel::UnsupportedError
-        nil
+        # The warning below names the image.
       end
+      warn("Riggle: left out a texture that is missing or has an unknown format: #{reference.path || "in the model"}")
     end
-    private_class_method :image_bytes
   end
 end

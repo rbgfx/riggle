@@ -2,7 +2,9 @@
 
 ## [Unreleased]
 
-- Add the `riggle` command. `riggle info model.glb` shows what is in a model, and `riggle convert model.glb model.stl` writes GLB, STL, and PLY files, in the pose of an animation with `--clip` and `--time`, and in another unit with `--scale`.
+- Add the `riggle` command. `riggle info model.glb` shows what is in a model, and `riggle convert model.glb model.stl` writes GLB, OBJ, STL, and PLY files, in the pose of an animation with `--clip` and `--time`, and in another unit with `--scale`.
+- Write any model in its current pose as an OBJ file with its materials and textures, with `Scene#write_obj` and `riggle convert model.glb model.obj`.
+- Read the metal, the roughness, and the glow texture (`Pm`, `Pr`, and `map_Ke`) of MTL files.
 - Replace bytes that are not UTF-8 in glTF files. In the path of an animation, they raised an `EncodingError`, and in names they left strings that Ruby cannot process.
 - Name the valid values when an option has an unknown one.
 

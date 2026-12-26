@@ -20,7 +20,7 @@ Riggle turns common 3D asset files into small Ruby scene objects: meshes, primit
 - OBJ loading with fan triangulation and negative indices.
 - glTF JSON and GLB loading, including data URI buffers and accessors.
 - STL and PLY loading for 3D prints and scans, as text and binary.
-- GLB, STL, and PLY export of any model in its current pose.
+- GLB, OBJ, STL, and PLY export of any model in its current pose.
 - A command that shows what is in a model and converts it.
 - Node transforms, materials, and multiple scenes.
 - Animation clips that can be blended.
@@ -223,6 +223,17 @@ Riggle.load("chair.obj").write_glb("chair.glb")
 The file holds one mesh without nodes, animations, cameras, or lights. Loaded images are
 written as PNG. Load a glTF file with `load_images: false` to copy its PNG and JPEG files
 as they are.
+
+`write_obj` does the same for programs that only open OBJ files. It writes the materials to
+`chair.mtl` and the textures to `chair_1.png` and so on in the same folder, over files that
+have these names:
+
+~~~ruby
+Riggle.load("chair.glb").write_obj("chair.obj")
+~~~
+
+An MTL file holds the colors, the opacity, the metal, the roughness, and the glow of a
+material, but no glass.
 
 Pose an animated glTF model before you read its primitives:
 

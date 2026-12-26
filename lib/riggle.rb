@@ -643,6 +643,9 @@ module Riggle
     # Writes the triangles and points in world space, in the current pose, with their colors as a binary PLY file.
     def write_ply(path) = PLY.write(path, world_primitives)
 
+    # Writes everything in world space, in the current pose, as an OBJ file beside an MTL file and the images of its materials.
+    def write_obj(path) = OBJ.write(path, world_primitives)
+
     # Writes everything in world space, in the current pose, with materials and textures as a GLB file.
     def write_glb(path) = GLB.write(path, world_primitives)
 
@@ -952,7 +955,10 @@ module Riggle
         when "Ke" then current.emissive = fields.first(3).map(&:to_f)
         when "d" then current.base_color_factor[3] = fields.first.to_f
         when "Tr" then current.base_color_factor[3] = 1.0 - fields.first.to_f
+        when "Pm" then current.metallic = fields.first.to_f
+        when "Pr" then current.roughness = fields.first.to_f
         when "map_Kd" then current.base_color_texture = TextureRef.new(path: File.expand_path(texture_name(fields), File.dirname(path)))
+        when "map_Ke" then current.emissive_texture = TextureRef.new(path: File.expand_path(texture_name(fields), File.dirname(path)))
         end
       end
       result
@@ -1433,3 +1439,4 @@ require_relative "riggle/meshopt"
 require_relative "riggle/stl"
 require_relative "riggle/ply"
 require_relative "riggle/glb"
+require_relative "riggle/obj_writer"
