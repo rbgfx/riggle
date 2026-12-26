@@ -10,10 +10,15 @@ RubyVM::YJIT.enable if defined?(RubyVM::YJIT) && RubyVM::YJIT.respond_to?(:enabl
 USAGE = <<~TEXT
   usage: riggle info FILE...
          riggle convert INPUT OUTPUT [--clip NAME] [--time SECONDS] [--scale N]
+         riggle render INPUT IMAGE [--clip NAME] [--time SECONDS] [--size WxH]
+                       [--turn DEGREES] [--tilt DEGREES] [--up y|z] [--background COLOR]
 
   info shows what is in OBJ, glTF, STL, and PLY files.
   convert writes a GLB, OBJ, STL, or PLY file, which the name of OUTPUT selects. --clip and --time
   pose an animated model, and --scale 1000 turns meters into the millimeters of most 3D printers.
+  render draws a picture of 640x480 pixels, a PNG or JPEG file, with the rbgl gem. --turn goes around
+  the model, 30 degrees by default, and --tilt goes above it, 20 degrees by default. Models for 3D
+  printers often lie on their back without --up z. Without --background, PNG files are transparent.
 TEXT
 WRITERS = { ".glb" => Riggle::GLB, ".obj" => Riggle::OBJ, ".stl" => Riggle::STL, ".ply" => Riggle::PLY }.freeze
 
@@ -59,6 +64,24 @@ def pose(scene, name, time)
   scene.apply_pose!(clip.sample(time))
 end
 
+def render(input, output, clip:, time:, **options)
+  extension = File.extname(output).downcase
+  raise ArgumentError, "the image must end in .png, .jpg, or .jpeg" unless %w[.png .jpg .jpeg].include?(extension)
+
+  scene = load(input, images: true)
+  pose(scene, clip, time || 0.0) if clip || time
+  begin
+    require "riggle/preview"
+  rescue LoadError
+    raise ArgumentError, "drawing a model needs the rbgl gem; install it with: gem install rbgl"
+  end
+  options[:background] ||= "#ffffff" unless extension == ".png"
+  scan = File.extname(input).downcase == ".ply"
+  linear = %w[.glb .gltf].include?(File.extname(input).downcase)
+  Riggle::Preview.render(scene.world_primitives, normals: scan ? :smooth : :flat, linear_colors: linear, **options).write(output)
+  puts output
+end
+
 begin
   command = ARGV.shift
   case command
@@ -88,6 +111,20 @@ begin
       primitives = primitives.map { |primitive| primitive.dup.tap { |copy| copy.positions = copy.positions.map { |position| position * scale } } }
     end
     puts writer.write(output, primitives)
+  when "render"
+    options = { clip: nil, time: nil }
+    OptionParser.new do |opts|
+      opts.on("--clip NAME") { |value| options[:clip] = value }
+      opts.on("--time SECONDS", Float) { |value| options[:time] = value }
+      opts.on("--size WxH", /\A([1-9]\d*)x([1-9]\d*)\z/) { |_, width, height| options.update(width: width.to_i, height: height.to_i) }
+      opts.on("--turn DEGREES", Float) { |value| options[:turn] = value }
+      opts.on("--tilt DEGREES", Float) { |value| options[:tilt] = value }
+      opts.on("--up AXIS", %i[y z]) { |value| options[:up] = value }
+      opts.on("--background COLOR") { |value| options[:background] = value }
+    end.parse!(ARGV)
+    raise ArgumentError, "render needs an input and an image file" unless ARGV.length == 2
+
+    render(*ARGV, **options)
   else
     warn USAGE
     exit 2

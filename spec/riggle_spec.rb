@@ -1625,8 +1625,27 @@ RSpec.describe Riggle do
       expect(Riggle.load("move.stl").bounds.min.to_a).to eq([0.0, 4.0, 0.0])
     end
 
+    it "draws a model from the side that the options choose" do
+      # The front is red, the back is blue, and the top is green.
+      corners = { "1 0 0" => [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]], "0 0 1" => [[-1, -1, -1], [-1, 1, -1], [1, 1, -1], [1, -1, -1]], "0 1 0" => [[-1, 1, 1], [1, 1, 1], [1, 1, -1], [-1, 1, -1]] }
+      lines = corners.flat_map { |color, square| square.map { |corner| "v #{corner.join(" ")} #{color}" } }
+      File.write("box.obj", [*lines, "f 1 2 3 4", "f 5 6 7 8", "f 9 10 11 12"].join("\n"))
+
+      { %w[--turn 0 --tilt 0] => 0, %w[--turn 180 --tilt 0] => 2, %w[--tilt 90] => 1, %w[--tilt 90 --up z] => 0 }.each do |options, channel|
+        expect(riggle("render", "box.obj", "box.png", "--size", "40x30", *options).first).to eq("box.png\n")
+        image = Tessel.read("box.png")
+        expect([image.width, image.height, image[0, 0]]).to eq([40, 30, [0, 0, 0, 0]])
+        expect(image[20, 15].each_with_index.select { |value, _| value > 100 }.map(&:last)).to eq([channel, 3])
+      end
+
+      riggle("render", "box.obj", "box.png", "--size", "40x30", "--background", "#102030")
+      expect(Tessel.read("box.png")[0, 0]).to eq([16, 32, 48, 255])
+    end
+
     it "names what is wrong" do
       {
+        ["render", "tent.obj", "tent.gif"] => "the image must end in .png, .jpg, or .jpeg",
+        ["render", "tent.obj", "tent.png", "--size", "0x9"] => "invalid argument: --size 0x9",
         ["convert", "tent.obj", "tent.fbx"] => "the output must end in .glb, .obj, .stl, or .ply",
         ["convert", "tent.obj", "tent.stl", "--time", "1"] => "the model has no animation",
         ["convert", "move.gltf", "move.stl", "--clip", "run"] => "unknown clip: run; the model has fall",

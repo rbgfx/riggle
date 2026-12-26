@@ -73,12 +73,19 @@ Look into a model or convert it without writing Ruby:
 riggle info robot.glb
 riggle convert robot.glb robot.stl --clip Wave --time 0.5 --scale 1000
 riggle convert scan.ply scan.glb
+riggle render robot.glb robot.png --turn 45 --tilt 30
 ~~~
 
 `riggle info` prints the shapes, the size, the materials, and the animations.
 `--clip` and `--time` choose the pose of an animated model. glTF files measure in
 meters and most programs for 3D printers in millimeters, which `--scale 1000`
 converts.
+
+`riggle render` draws a picture of the whole model with its colors and textures. It
+needs the [RBGL](https://github.com/rbgfx/rbgl) gem, version 1.1.0 or newer, but no
+window. `--turn` goes around the model and `--tilt` above it, in degrees. `--size
+1280x960` and `--background "#223344"` change the picture. Without a background, PNG
+files are transparent. Models for 3D printers often need `--up z`.
 
 Get every primitive of a model in world space. This works the same for every
 format:
