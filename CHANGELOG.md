@@ -8,6 +8,7 @@
 - Read the metal, the roughness, and the glow texture (`Pm`, `Pr`, and `map_Ke`) of MTL files.
 - Replace bytes that are not UTF-8 in glTF files. In the path of an animation, they raised an `EncodingError`, and in names they left strings that Ruby cannot process.
 - Name the valid values when an option has an unknown one.
+- End without a list of running methods when Ctrl-C stops the command.
 
 ## [0.7.0] - 2026-12-26
 
