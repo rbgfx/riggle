@@ -293,7 +293,8 @@ RSpec.describe Riggle do
 
       # A preview needs the base color only, and no more of its pixels than it shows.
       Tessel::Image.new(64, 64, fill: [200, 0, 0, 255]).write(File.join(directory, "bark.jpg"))
-      document["materials"] = [{ "pbrMetallicRoughness" => { "baseColorTexture" => { "index" => 0 } }, "emissiveTexture" => { "index" => 1 } }]
+      document["materials"] = [{ "pbrMetallicRoughness" => { "baseColorTexture" => { "index" => 0 } }, "emissiveTexture" => { "index" => 3 } }]
+      document["materials"][0]["pbrMetallicRoughness"]["metallicRoughnessTexture"] = { "index" => 1 }
       File.write(path, JSON.generate(document))
       expect { scene = Riggle.load(path, preview: 20) }.not_to output.to_stderr
       expect(scene.materials.first.base_color_texture.image.width).to eq(32)
@@ -1645,8 +1646,21 @@ RSpec.describe Riggle do
         expect(image[20, 15].each_with_index.select { |value, _| value > 100 }.map(&:last)).to eq([channel, 3])
       end
 
-      riggle("render", "box.obj", "box.png", "--size", "40x30", "--background", "#102030")
-      expect(Tessel.read("box.png")[0, 0]).to eq([16, 32, 48, 255])
+      # The files of an OBJ model hold its picture and how clear it is.
+      Tessel::Image.new(2, 2, fill: [0, 0, 240, 255]).write("blue.png")
+      File.write("card.mtl", "newmtl card\nKd 1 1 1\nd 0.5\nmap_Kd blue.png\n")
+      File.write("card.obj", "mtllib card.mtl\nusemtl card\nv -1 -1 0\nv 1 -1 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nf 1/1 2/2 3/3\n")
+      riggle("render", "card.obj", "card.png", "--size", "40x30")
+      expect(Tessel.read("card.png")[20, 18]).to match([0, 0, be > 150, be_within(1).of(128)])
+      File.write("blue.png", "nothing")
+      expect(riggle("render", "card.obj", "card.png", "--size", "40x30")[1]).to start_with("Riggle: drew without a texture: ")
+
+      # A glow is as bright on the side that no light reaches.
+      File.write("lamp.mtl", "newmtl lamp\nKd 0 0 0\nKe 0 1 0\n")
+      File.write("lamp.obj", "mtllib lamp.mtl\nusemtl lamp\nv -1 -1 0\nv 1 -1 0\nv 0 1 0\nf 1 2 3\n")
+      riggle("render", "lamp.obj", "lamp.png", "--size", "40x30", "--background", "#102030")
+      lamp = Tessel.read("lamp.png")
+      expect([lamp[0, 0], lamp[20, 18]]).to eq([[16, 32, 48, 255], [0, 255, 0, 255]])
     end
 
     it "names what is wrong" do

@@ -989,7 +989,7 @@ module Riggle
     IMAGE_TYPES = { /\A\xFF\xD8\xFF/n => "JPEG", /\ARIFF.{4}WEBP/mn => "WebP", /\A\xABKTX/n => "KTX" }.freeze
     FORMATS = { 5120 => "c", 5121 => "C", 5122 => "s<", 5123 => "S<", 5125 => "L<", 5126 => "e" }.freeze
 
-    # With `preview`, a size in pixels, only the base color textures load, and JPEG images only as large as it needs.
+    # With `preview`, a size in pixels, only the textures with colors load, and JPEG images only as large as it needs.
     def load(path, normals: :keep, load_images: true, preview: nil, base_dir: File.dirname(path))
       json, binary = document(path)
       raise UnsupportedError, "glTF 2.x is required" unless json.dig("asset", "version").to_s.match?(/\A2\./)
@@ -1111,9 +1111,7 @@ module Riggle
 
         require "tessel"
         begin
-          # Tessel reads JPEG files at a fraction of their size since 0.6.0.
-          smaller = preview && Gem::Version.new(Tessel::VERSION) >= Gem::Version.new("0.6.0")
-          ref.image = smaller ? Tessel.decode(bytes, min_size: [preview, preview]) : Tessel.decode(bytes)
+          ref.image = Riggle.decode_image(bytes, preview)
         rescue Tessel::UnsupportedError
           type = IMAGE_TYPES.find { |signature, _name| bytes.b.match?(signature) }&.last || "unknown format"
           skipped << "#{name} (#{type})"
@@ -1123,17 +1121,16 @@ module Riggle
       textures = json.fetch("textures", []).map { |texture| texture.key?("source") ? reference.call(image_refs, texture["source"], "image") : nil }
       materials = json.fetch("materials", []).map do |material|
         pbr = metallic_roughness(material)
-        base_color = ->(mapping) { mapping && decode.call(reference.call(textures, mapping["index"], "texture")) }
-        texture = preview ? ->(_mapping) {} : base_color
+        texture = ->(mapping) { mapping && decode.call(reference.call(textures, mapping["index"], "texture")) }
         strength = material.dig("extensions", "KHR_materials_emissive_strength", "emissiveStrength")
         emissive = material["emissiveFactor"] || [0, 0, 0]
         Material.new(
           name: material["name"],
           base_color_factor: pbr["baseColorFactor"] || [1, 1, 1, 1],
-          base_color_texture: base_color.call(pbr["baseColorTexture"]),
+          base_color_texture: texture.call(pbr["baseColorTexture"]),
           metallic: pbr.fetch("metallicFactor", 1.0),
           roughness: pbr.fetch("roughnessFactor", 1.0),
-          metallic_roughness_texture: texture.call(pbr["metallicRoughnessTexture"]),
+          metallic_roughness_texture: preview ? nil : texture.call(pbr["metallicRoughnessTexture"]),
           emissive: strength ? emissive.map { |value| value * strength } : emissive,
           emissive_texture: texture.call(material["emissiveTexture"]),
           alpha_mode: material["alphaMode"] || "OPAQUE",
@@ -1425,6 +1422,12 @@ module Riggle
     text = File.read(path, mode: "rb:BOM|UTF-8")
     # The byte order mark can also select UTF-16.
     text.valid_encoding? ? text.encode(Encoding::UTF_8) : text.force_encoding(Encoding::ISO_8859_1).encode(Encoding::UTF_8)
+  end
+
+  # Tessel reads JPEG files at a fraction of their size since 0.6.0.
+  def self.decode_image(bytes, size)
+    smaller = size && Gem::Version.new(Tessel::VERSION) >= Gem::Version.new("0.6.0")
+    smaller ? Tessel.decode(bytes, min_size: [size, size]) : Tessel.decode(bytes)
   end
 
   module_function

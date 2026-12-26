@@ -55,7 +55,7 @@ gem install riggle
 
 - Ruby 3.1 or newer.
 - RBGL is optional and only needed when using the RBGL adapter.
-- [Tessel](https://github.com/rbgfx/tessel) is optional and only needed to decode glTF images. Pass `load_images: false` to load without it. For a small picture of a model, `preview: 640` loads only the textures of the base color, and large JPEG images at a fraction of their size. JPEG images need Tessel 0.5 or newer, and no version decodes WebP. Riggle prints a warning that names the images it cannot decode and loads the rest of the file.
+- [Tessel](https://github.com/rbgfx/tessel) is optional and only needed to decode glTF images. Pass `load_images: false` to load without it. For a small picture of a model, `preview: 640` loads only the textures of the base color and the glow, and large JPEG images at a fraction of their size. JPEG images need Tessel 0.5 or newer, and no version decodes WebP. Riggle prints a warning that names the images it cannot decode and loads the rest of the file.
 
 ## Quick Start
 
@@ -82,8 +82,8 @@ meters and most programs for 3D printers in millimeters, which `--scale 1000`
 converts.
 
 `riggle render` draws a picture of the whole model with its colors and textures. It
-needs the [RBGL](https://github.com/rbgfx/rbgl) gem, version 1.1.0 or newer, but no
-window. `--turn` goes around the model and `--tilt` above it, in degrees. `--size
+needs Tessel and the [RBGL](https://github.com/rbgfx/rbgl) gem, version 1.2.0 or newer,
+but no window. `--turn` goes around the model and `--tilt` above it, in degrees. `--size
 1280x960` and `--background "#223344"` change the picture. Without a background, PNG
 files are transparent. Models for 3D printers often need `--up z`.
 

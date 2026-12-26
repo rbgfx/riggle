@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "tessel"
 require_relative "rbgl"
 
 module Riggle
@@ -16,8 +17,9 @@ module Riggle
     # The angles are in degrees: `turn` goes around the model from its front, and `tilt` goes up from its side.
     # `normals` are for shapes without any, and colors of glTF files are linear. Returns an RBGL framebuffer.
     def render(primitives, width: 640, height: 480, turn: 30, tilt: 20, up: :y, background: nil, normals: :flat, linear_colors: true)
-      unless ::RBGL::Engine::Framebuffer.method_defined?(:downsample)
-        raise UnsupportedError, "drawing a model needs rbgl 1.1.0 or newer; install it with: gem install rbgl"
+      # Older versions darken translucent colors over a transparent background.
+      if Gem::Version.new(::RBGL::VERSION) < Gem::Version.new("1.2.0")
+        raise UnsupportedError, "drawing a model needs rbgl 1.2.0 or newer; install it with: gem install rbgl"
       end
       primitives = primitives.reject { |primitive| (primitive.indices || primitive.positions).empty? }
       raise ArgumentError, "the model has nothing to draw" if primitives.empty?
@@ -32,7 +34,7 @@ module Riggle
         toward: toward,
         light: (toward + above * 0.7 - right * 0.5).normalize
       )
-      textures = Hash.new { |known, image| known[image] = ::RBGL::Engine::Texture.from_rgba_bytes(image.width, image.height, image.bytes) }.compare_by_identity
+      textures = Hash.new { |known, reference| known[reference] = texture(reference, [width, height].max) }.compare_by_identity
       order(primitives, toward).each { |primitive| draw(context, primitive, textures, linear_colors) }
       context.framebuffer.downsample(SMOOTHING)
     end
@@ -75,18 +77,41 @@ module Riggle
 
     # Translucent parts come last, from back to front.
     def order(primitives, toward)
-      translucent, solid = primitives.partition { |primitive| primitive.material&.alpha_mode == "BLEND" }
+      translucent, solid = primitives.partition { |primitive| translucent?(primitive.material) }
       solid + translucent.sort_by { |primitive| Larb::Vec3[*primitive.bounds.center.to_a].dot(toward) }
     end
     private_class_method :order
 
+    # The loader of OBJ files leaves the images in their files.
+    def texture(reference, size)
+      image = reference.image
+      if !image && reference.path && File.file?(reference.path)
+        image = Riggle.decode_image(File.binread(reference.path), size)
+      end
+      return ::RBGL::Engine::Texture.from_rgba_bytes(image.width, image.height, image.bytes) if image
+
+      warn "Riggle: drew without a texture that is missing or has an unknown format: #{reference.path || "in the model"}"
+    rescue Tessel::DecodeError, Tessel::UnsupportedError => error
+      warn "Riggle: drew without a texture: #{reference.path}: #{error.message}"
+    end
+    private_class_method :texture
+
+    # Only glTF files name the kind of their transparency.
+    def translucent?(material)
+      material && (material.alpha_mode ? material.alpha_mode == "BLEND" : (material.base_color_factor&.[](3) || 1) < 1)
+    end
+    private_class_method :translucent?
+
     def draw(context, primitive, textures, linear_colors)
       material = primitive.material || Material.new
-      image = material.base_color_texture&.image if primitive.uvs
+      texels, glow_texels = [material.base_color_texture, material.emissive_texture].map { |reference| textures[reference] if reference && primitive.uvs }
+      power = linear_colors ? GAMMA : 1.0
       base = (material.base_color_factor || [1, 1, 1, 1]).to_a
-      base = [*base.first(3).map { |channel| channel.clamp(0, 1)**GAMMA }, base[3] || 1] if linear_colors
-      context.bind_pipeline(pipeline(material, lit: primitive.mode == :triangles && !material.unlit, textured: !image.nil?, colored: !primitive.colors.nil?))
-      context.set_uniforms(base: base, texels: image && textures[image], power: linear_colors ? GAMMA : 1.0, cutoff: material.alpha_cutoff || 0.5)
+      base = [*base.first(3).map { |channel| channel.clamp(0, 1)**power }, base[3] || 1]
+      glow = material.emissive.to_a.first(3).map { |channel| channel.clamp(0, 1)**power }
+      glowing = glow.any?(&:positive?)
+      context.bind_pipeline(pipeline(material, lit: primitive.mode == :triangles && !material.unlit, textured: !texels.nil?, colored: !primitive.colors.nil?, glowing: glowing, glow_textured: glowing && !glow_texels.nil?))
+      context.set_uniforms(base: base, glow: glow, texels: texels, glow_texels: glow_texels, power: power, cutoff: material.alpha_cutoff || 0.5)
       vertices, indices = primitive.to_rbgl(layout: :position_normal_uv_color, warnings: false)
       context.bind_vertex_buffer(vertices)
       context.bind_index_buffer(indices)
@@ -94,16 +119,16 @@ module Riggle
     end
     private_class_method :draw
 
-    def pipeline(material, lit:, textured:, colored:)
+    def pipeline(material, lit:, textured:, colored:, glowing:, glow_textured:)
+      translucent = translucent?(material)
       result = ::RBGL::Engine::Pipeline.create do
         vertex do |input, uniforms, output|
           output.position = uniforms.camera * input.position.to_vec4
           output.normal = input.normal
-          output.uv = input.uv if textured
+          output.uv = input.uv if textured || glow_textured
           output.color = input.color if colored
         end
         masked = material.alpha_mode == "MASK"
-        translucent = material.alpha_mode == "BLEND"
         fragment do |input, uniforms, output|
           red, green, blue, alpha = uniforms.base
           if textured
@@ -131,11 +156,23 @@ module Riggle
             green *= light
             blue *= light
           end
+          if glowing
+            glow_red, glow_green, glow_blue = uniforms.glow
+            if glow_textured
+              texel = uniforms.glow_texels.sample(input.uv.x, input.uv.y)
+              glow_red *= texel.r
+              glow_green *= texel.g
+              glow_blue *= texel.b
+            end
+            red = glow_red if glow_red > red
+            green = glow_green if glow_green > green
+            blue = glow_blue if glow_blue > blue
+          end
           output.color = Larb::Color.new(red, green, blue, translucent ? alpha : 1.0)
         end
       end
       result.cull_mode = :none
-      if material.alpha_mode == "BLEND"
+      if translucent
         result.blend_mode = :alpha
         result.depth_write = false
       end

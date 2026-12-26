@@ -16,7 +16,7 @@ USAGE = <<~TEXT
   info shows what is in OBJ, glTF, STL, and PLY files.
   convert writes a GLB, OBJ, STL, or PLY file, which the name of OUTPUT selects. --clip and --time
   pose an animated model, and --scale 1000 turns meters into the millimeters of most 3D printers.
-  render draws a picture of 640x480 pixels, a PNG or JPEG file, with the rbgl gem. --turn goes around
+  render draws a picture of 640x480 pixels, a PNG or JPEG file. --turn goes around
   the model, 30 degrees by default, and --tilt goes above it, 20 degrees by default. Models for 3D
   printers often lie on their back without --up z. Without --background, PNG files are transparent.
 TEXT
@@ -73,7 +73,7 @@ def render(input, output, clip:, time:, **options)
   begin
     require "riggle/preview"
   rescue LoadError
-    raise ArgumentError, "drawing a model needs the rbgl gem; install it with: gem install rbgl"
+    raise ArgumentError, "drawing a model needs the rbgl and tessel gems; install them with: gem install rbgl tessel"
   end
   options[:background] ||= "#ffffff" unless extension == ".png"
   scan = File.extname(input).downcase == ".ply"
