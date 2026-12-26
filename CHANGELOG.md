@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Add the `riggle` command. `riggle info model.glb` shows what is in a model, and `riggle convert model.glb model.stl` writes GLB, STL, and PLY files, in the pose of an animation with `--clip` and `--time`, and in another unit with `--scale`.
+
 ## [0.7.0] - 2026-12-26
 
 - Write any model in its current pose with its materials and textures as a GLB file with `Scene#write_glb`, for example to show an OBJ model or a scan on a web page.

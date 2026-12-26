@@ -1,0 +1,98 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "optparse"
+require "riggle"
+
+# Loading a model is Ruby code, which YJIT often runs in half the time. Ruby 3.3 can turn it on here.
+RubyVM::YJIT.enable if defined?(RubyVM::YJIT) && RubyVM::YJIT.respond_to?(:enable)
+
+USAGE = <<~TEXT
+  usage: riggle info FILE...
+         riggle convert INPUT OUTPUT [--clip NAME] [--time SECONDS] [--scale N]
+
+  info shows what is in OBJ, glTF, STL, and PLY files.
+  convert writes a GLB, STL, or PLY file, which the name of OUTPUT selects. --clip and --time
+  pose an animated model, and --scale 1000 turns meters into the millimeters of most 3D printers.
+TEXT
+WRITERS = { ".glb" => Riggle::GLB, ".stl" => Riggle::STL, ".ply" => Riggle::PLY }.freeze
+
+def load(path, images: false)
+  raise ArgumentError, "no such file: #{path}" unless File.file?(path)
+
+  Riggle.load(path, **(%w[.obj .stl .ply].include?(File.extname(path).downcase) ? {} : { load_images: images }))
+end
+
+def number(value) = format("%.4g", value)
+
+def names(items)
+  shown = items.first(8).each_with_index.map { |item, index| item.name || "(#{index + 1})" }
+  shown << "and #{items.length - 8} more" if items.length > 8
+  shown.join(", ")
+end
+
+def describe(path, scene)
+  primitives = scene.each_mesh.flat_map { |mesh, _matrix, _node| mesh.primitives }
+  shapes = primitives.group_by(&:mode).map do |mode, group|
+    corners = group.sum { |primitive| (primitive.indices || primitive.positions).length }
+    "#{corners / { triangles: 3, lines: 2 }.fetch(mode, 1)} #{mode}"
+  end
+  puts path
+  puts "  shapes      #{[*shapes, "#{primitives.sum { |primitive| primitive.positions.length }} vertices"].join(", ")}"
+  if (bounds = scene.bounds)
+    puts "  size        #{(bounds.max - bounds.min).to_a.map { |value| number(value) }.join(" x ")}"
+    puts "  center      #{bounds.center.to_a.map { |value| number(value) }.join(", ")}"
+  end
+  puts "  materials   #{names(scene.materials)}" if scene.materials.any?
+  puts "  skeletons   #{scene.skins.length}" if scene.skins.any?
+  puts "  cameras     #{scene.cameras.length}" if scene.cameras.any?
+  puts "  lights      #{scene.lights.length}" if scene.lights.any?
+  scene.animations.each_with_index { |clip, index| puts "  animation   #{clip.name || "(#{index + 1})"}, #{number(clip.duration)} seconds" }
+end
+
+# A clip without a name goes by its position, as info shows it.
+def pose(scene, name, time)
+  clip = name ? scene.animations.find.with_index(1) { |candidate, index| [candidate.name, index.to_s].include?(name) } : scene.animations.first
+  raise ArgumentError, "the model has no animation" if scene.animations.empty?
+  raise ArgumentError, "unknown clip: #{name}; the model has #{names(scene.animations)}" unless clip
+
+  scene.apply_pose!(clip.sample(time))
+end
+
+begin
+  command = ARGV.shift
+  case command
+  when "help", "-h", "--help" then puts USAGE
+  when "--version" then puts Riggle::VERSION
+  when "info"
+    OptionParser.new.parse!(ARGV)
+    raise ArgumentError, "info needs a file" if ARGV.empty?
+
+    ARGV.each { |path| describe(path, load(path)) }
+  when "convert"
+    clip = time = scale = nil
+    OptionParser.new do |opts|
+      opts.on("--clip NAME") { |value| clip = value }
+      opts.on("--time SECONDS", Float) { |value| time = value }
+      opts.on("--scale N", Float) { |value| scale = value }
+    end.parse!(ARGV)
+    raise ArgumentError, "convert needs an input and an output file" unless ARGV.length == 2
+    raise ArgumentError, "--scale must be greater than 0" if scale && !scale.positive?
+
+    input, output = ARGV
+    writer = WRITERS.fetch(File.extname(output).downcase) { raise ArgumentError, "the output must end in .glb, .stl, or .ply" }
+    scene = load(input, images: writer == Riggle::GLB)
+    pose(scene, clip, time || 0.0) if clip || time
+    primitives = scene.world_primitives
+    if scale
+      primitives = primitives.map { |primitive| primitive.dup.tap { |copy| copy.positions = copy.positions.map { |position| position * scale } } }
+    end
+    puts writer.write(output, primitives)
+  else
+    warn USAGE
+    exit 2
+  end
+rescue ArgumentError, SystemCallError, OptionParser::ParseError => e
+  warn "riggle: #{e.message.sub(/ @ \w+(?= - )/, "")}"
+  exit 1
+end

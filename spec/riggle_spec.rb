@@ -1531,4 +1531,56 @@ RSpec.describe Riggle do
     expect(vertex_buffer.get_vertex(0)[:uv].to_a).to eq([0.0, 0.0])
     expect(index_buffer.indices).to eq([0, 1, 2])
   end
+
+  describe "the riggle command" do
+    require "open3"
+    require "rbconfig"
+
+    def riggle(*arguments)
+      Open3.capture3(RbConfig.ruby, "-I#{File.expand_path("../lib", __dir__)}", File.expand_path("../exe/riggle", __dir__), *arguments)
+    end
+
+    around { |example| Dir.mktmpdir { |directory| Dir.chdir(directory) { example.run } } }
+
+    before do
+      File.write("tent.obj", "v 0 0 0\nv 1 0 0\nv 0 2 0\nv 0 0 3\nf 1 2 3\nf 1 2 4\n")
+      data = [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 4, 0, 8, 0, 0, 0, 0].pack("e*")
+      File.write("move.gltf", JSON.generate(
+        asset: { version: "2.0" }, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+        buffers: [{ byteLength: data.bytesize, uri: "data:application/octet-stream;base64,#{[data].pack("m0")}" }],
+        bufferViews: [[0, 36], [36, 8], [44, 24]].map { |offset, length| { buffer: 0, byteOffset: offset, byteLength: length } },
+        accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: "VEC3" }, { bufferView: 1, componentType: 5126, count: 2, type: "SCALAR" },
+                    { bufferView: 2, componentType: 5126, count: 2, type: "VEC3" }],
+        animations: [{ name: "fall", samplers: [{ input: 1, output: 2 }], channels: [{ sampler: 0, target: { node: 0, path: "translation" } }] }]
+      ))
+    end
+
+    it "shows what is in a model" do
+      output, _, status = riggle("info", "tent.obj", "move.gltf")
+
+      expect(status).to be_success
+      expect(output).to include("tent.obj\n  shapes      2 triangles, 4 vertices\n  size        1 x 2 x 3\n  center      0.5, 1, 1.5\n")
+      expect(output).to include("move.gltf\n", "  animation   fall, 4 seconds\n")
+    end
+
+    it "converts a model, in a pose and a unit" do
+      expect(riggle("convert", "tent.obj", "tent.glb", "--scale", "1000").first).to eq("tent.glb\n")
+      expect(Riggle.load("tent.glb").bounds.max.to_a).to eq([1000.0, 2000.0, 3000.0])
+      riggle("convert", "move.gltf", "move.stl", "--clip", "fall", "--time", "2")
+      expect(Riggle.load("move.stl").bounds.min.to_a).to eq([0.0, 4.0, 0.0])
+    end
+
+    it "names what is wrong" do
+      {
+        ["convert", "tent.obj", "tent.fbx"] => "the output must end in .glb, .stl, or .ply",
+        ["convert", "tent.obj", "tent.stl", "--time", "1"] => "the model has no animation",
+        ["convert", "move.gltf", "move.stl", "--clip", "run"] => "unknown clip: run; the model has fall",
+        ["convert", "tent.obj", "tent.stl", "--scale", "0"] => "--scale must be greater than 0",
+        ["info", "none.obj"] => "no such file: none.obj"
+      }.each do |arguments, message|
+        _, error, status = riggle(*arguments)
+        expect([error, status.exitstatus]).to eq(["riggle: #{message}\n", 1])
+      end
+    end
+  end
 end

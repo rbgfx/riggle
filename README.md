@@ -21,6 +21,7 @@ Riggle turns common 3D asset files into small Ruby scene objects: meshes, primit
 - glTF JSON and GLB loading, including data URI buffers and accessors.
 - STL and PLY loading for 3D prints and scans, as text and binary.
 - GLB, STL, and PLY export of any model in its current pose.
+- A command that shows what is in a model and converts it.
 - Node transforms, materials, and multiple scenes.
 - Animation clips that can be blended.
 - Linear blend skinning (LBS) and dual quaternion skinning (DQS).
@@ -65,6 +66,19 @@ scene = Riggle.load("model.obj", normals: :smooth)
 primitive = scene.meshes.first.primitives.first
 puts primitive.positions.length
 ~~~
+
+Look into a model or convert it without writing Ruby:
+
+~~~sh
+riggle info robot.glb
+riggle convert robot.glb robot.stl --clip Wave --time 0.5 --scale 1000
+riggle convert scan.ply scan.glb
+~~~
+
+`riggle info` prints the shapes, the size, the materials, and the animations.
+`--clip` and `--time` choose the pose of an animated model. glTF files measure in
+meters and most programs for 3D printers in millimeters, which `--scale 1000`
+converts.
 
 Get every primitive of a model in world space. This works the same for every
 format:
