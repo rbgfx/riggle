@@ -1652,6 +1652,9 @@ RSpec.describe Riggle do
       File.write("card.obj", "mtllib card.mtl\nusemtl card\nv -1 -1 0\nv 1 -1 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nf 1/1 2/2 3/3\n")
       riggle("render", "card.obj", "card.png", "--size", "40x30")
       expect(Tessel.read("card.png")[20, 18]).to match([0, 0, be > 150, be_within(1).of(128)])
+      File.write("card.mtl", File.read("card.mtl").sub("d 0.5", "d 0"))
+      riggle("render", "card.obj", "card.png", "--size", "40x30")
+      expect(Tessel.read("card.png")[20, 18]).to match([0, 0, be > 150, 255])
       File.write("blue.png", "nothing")
       expect(riggle("render", "card.obj", "card.png", "--size", "40x30")[1]).to start_with("Riggle: drew without a texture: ")
 

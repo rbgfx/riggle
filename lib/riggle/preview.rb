@@ -96,9 +96,12 @@ module Riggle
     end
     private_class_method :texture
 
-    # Only glTF files name the kind of their transparency.
+    # Only glTF files name the kind of their transparency. Some exporters of OBJ files write 0 for solid materials.
     def translucent?(material)
-      material && (material.alpha_mode ? material.alpha_mode == "BLEND" : (material.base_color_factor&.[](3) || 1) < 1)
+      return material.alpha_mode == "BLEND" if material&.alpha_mode
+
+      alpha = material&.base_color_factor&.[](3) || 1
+      alpha.positive? && alpha < 1
     end
     private_class_method :translucent?
 
