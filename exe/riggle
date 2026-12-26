@@ -22,10 +22,10 @@ USAGE = <<~TEXT
 TEXT
 WRITERS = { ".glb" => Riggle::GLB, ".obj" => Riggle::OBJ, ".stl" => Riggle::STL, ".ply" => Riggle::PLY }.freeze
 
-def load(path, images: false)
+def load(path, images: false, **options)
   raise ArgumentError, "no such file: #{path}" unless File.file?(path)
 
-  Riggle.load(path, **(%w[.obj .stl .ply].include?(File.extname(path).downcase) ? {} : { load_images: images }))
+  Riggle.load(path, **(%w[.obj .stl .ply].include?(File.extname(path).downcase) ? {} : { load_images: images, **options }))
 end
 
 def number(value) = format("%.4g", value)
@@ -68,7 +68,7 @@ def render(input, output, clip:, time:, **options)
   extension = File.extname(output).downcase
   raise ArgumentError, "the image must end in .png, .jpg, or .jpeg" unless %w[.png .jpg .jpeg].include?(extension)
 
-  scene = load(input, images: true)
+  scene = load(input, images: true, preview: options.values_at(:width, :height).compact.max || 640)
   pose(scene, clip, time || 0.0) if clip || time
   begin
     require "riggle/preview"

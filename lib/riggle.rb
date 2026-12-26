@@ -989,7 +989,8 @@ module Riggle
     IMAGE_TYPES = { /\A\xFF\xD8\xFF/n => "JPEG", /\ARIFF.{4}WEBP/mn => "WebP", /\A\xABKTX/n => "KTX" }.freeze
     FORMATS = { 5120 => "c", 5121 => "C", 5122 => "s<", 5123 => "S<", 5125 => "L<", 5126 => "e" }.freeze
 
-    def load(path, normals: :keep, load_images: true, base_dir: File.dirname(path))
+    # With `preview`, a size in pixels, only the base color textures load, and JPEG images only as large as it needs.
+    def load(path, normals: :keep, load_images: true, preview: nil, base_dir: File.dirname(path))
       json, binary = document(path)
       raise UnsupportedError, "glTF 2.x is required" unless json.dig("asset", "version").to_s.match?(/\A2\./)
       unsupported = json.fetch("extensionsRequired", []) - EXTENSIONS
@@ -1110,7 +1111,9 @@ module Riggle
 
         require "tessel"
         begin
-          ref.image = Tessel.decode(bytes)
+          # Tessel reads JPEG files at a fraction of their size since 0.6.0.
+          smaller = preview && Gem::Version.new(Tessel::VERSION) >= Gem::Version.new("0.6.0")
+          ref.image = smaller ? Tessel.decode(bytes, min_size: [preview, preview]) : Tessel.decode(bytes)
         rescue Tessel::UnsupportedError
           type = IMAGE_TYPES.find { |signature, _name| bytes.b.match?(signature) }&.last || "unknown format"
           skipped << "#{name} (#{type})"
@@ -1120,13 +1123,14 @@ module Riggle
       textures = json.fetch("textures", []).map { |texture| texture.key?("source") ? reference.call(image_refs, texture["source"], "image") : nil }
       materials = json.fetch("materials", []).map do |material|
         pbr = metallic_roughness(material)
-        texture = ->(mapping) { mapping && decode.call(reference.call(textures, mapping["index"], "texture")) }
+        base_color = ->(mapping) { mapping && decode.call(reference.call(textures, mapping["index"], "texture")) }
+        texture = preview ? ->(_mapping) {} : base_color
         strength = material.dig("extensions", "KHR_materials_emissive_strength", "emissiveStrength")
         emissive = material["emissiveFactor"] || [0, 0, 0]
         Material.new(
           name: material["name"],
           base_color_factor: pbr["baseColorFactor"] || [1, 1, 1, 1],
-          base_color_texture: texture.call(pbr["baseColorTexture"]),
+          base_color_texture: base_color.call(pbr["baseColorTexture"]),
           metallic: pbr.fetch("metallicFactor", 1.0),
           roughness: pbr.fetch("roughnessFactor", 1.0),
           metallic_roughness_texture: texture.call(pbr["metallicRoughnessTexture"]),

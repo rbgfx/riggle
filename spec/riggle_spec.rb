@@ -290,6 +290,13 @@ RSpec.describe Riggle do
       File.write(path, JSON.generate(document))
       expect { scene = Riggle.load(path) }.not_to output.to_stderr
       expect(scene.materials.first.emissive_texture.image[0, 0]).to eq([1, 2, 3, 255])
+
+      # A preview needs the base color only, and no more of its pixels than it shows.
+      Tessel::Image.new(64, 64, fill: [200, 0, 0, 255]).write(File.join(directory, "bark.jpg"))
+      document["materials"] = [{ "pbrMetallicRoughness" => { "baseColorTexture" => { "index" => 0 } }, "emissiveTexture" => { "index" => 1 } }]
+      File.write(path, JSON.generate(document))
+      expect { scene = Riggle.load(path, preview: 20) }.not_to output.to_stderr
+      expect(scene.materials.first.base_color_texture.image.width).to eq(32)
     end
   end
 
