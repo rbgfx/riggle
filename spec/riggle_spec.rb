@@ -20,6 +20,35 @@ RSpec.describe Riggle do
     expect(scene.inspect).to eq("#<Riggle::Scene meshes=1 nodes=0 materials=0 animations=0>")
   end
 
+  it "builds a model from points and faces" do
+    corners = [0, 1].product([0, 1], [0, 1])
+    faces = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]]
+    red = Riggle::Material.new(name: "red", base_color_factor: [1, 0, 0, 1])
+    cube = Riggle.mesh(corners, faces, normals: :flat, colors: corners, uvs: corners.map { |x, y, _| [x, y] }, material: red, name: "cube")
+
+    Dir.mktmpdir do |directory|
+      %w[glb stl].each { |format| cube.public_send(:"write_#{format}", File.join(directory, "cube.#{format}")) }
+      copy = Riggle.load(File.join(directory, "cube.glb")).world_primitives.first
+      expect(copy.positions.zip(copy.normals)).to all(satisfy { |point, normal| (point - Riggle::Vec3.new(x: 0.5, y: 0.5, z: 0.5)).dot(normal).round(6) == 0.5 })
+      expect(copy.colors.map { |color| color.to_a.first(3) }).to eq(copy.positions.map(&:to_a))
+      expect([copy.indices.length, copy.uvs.length, copy.material.name]).to eq([36, 36, "red"])
+      expect(Riggle.load(File.join(directory, "cube.stl")).world_primitives.first.positions.length).to eq(8)
+    end
+    point = Struct.new(:x, :y, :z).new(1, 2, 3)
+    expect(Riggle.mesh([point] * 3, [[0, 1, 2]]).world_primitives.first.positions.first.to_a).to eq([1.0, 2.0, 3.0])
+  end
+
+  it "names mistakes in points, faces, and options" do
+    points = [[0, 0, 0], [1, 0, 0], [0, 1, 0]]
+    expect { Riggle.mesh([[0, 0]], []) }.to raise_error(ArgumentError, "a point needs three finite numbers, got [0, 0]")
+    expect { Riggle.mesh([[0, 0, Float::NAN]], []) }.to raise_error(ArgumentError, /three finite numbers/)
+    [[0, 1, 3], [0, 1], [0, 1, -1]].each { |face| expect { Riggle.mesh(points, [face]) }.to raise_error(ArgumentError, "a face needs three or more indices of points, got #{face}") }
+    expect { Riggle.mesh(points, [0, 1, 2]) }.to raise_error(ArgumentError, /a face needs/)
+    expect { Riggle.mesh(points, [[0, 1, 2]], colors: [[1, 0, 0]]) }.to raise_error(ArgumentError, "colors needs one entry for each of the 3 points, got 1")
+    expect { Riggle.mesh(points, [[0, 1, 2]], normals: :round) }.to raise_error(ArgumentError, /unknown normals: :round; use :keep/)
+    expect { Riggle.load("model.obj", normals: :round) }.to raise_error(ArgumentError, /unknown normals: :round/)
+  end
+
   it "loads OBJ faces and generates normals" do
     path = File.join(Dir.tmpdir, "riggle-test.obj")
     File.write(path, <<~OBJ)

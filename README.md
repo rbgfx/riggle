@@ -244,6 +244,41 @@ Riggle.load("chair.glb").write_obj("chair.obj")
 An MTL file holds the colors, the opacity, the metal, the roughness, and the glow of a
 material, but no glass.
 
+### Your own shapes
+
+`Riggle.mesh` builds a model from points and faces, for example to print a surface that
+you calculate. A face holds the indices of three or more points, counterclockwise when you
+look at its front. This one makes a ripple in water:
+
+~~~ruby
+require "riggle"
+steps = 60
+points = (0..steps).flat_map do |row|
+  (0..steps).map do |column|
+    x, z = [column, row].map { |step| step * 4.0 / steps - 2 }
+    distance = Math.hypot(x, z) * 5
+    [x, Math.cos(distance) / (1 + distance / 3), z]
+  end
+end
+faces = steps.times.flat_map do |row|
+  steps.times.map do |column|
+    corner = row * (steps + 1) + column
+    [corner, corner + steps + 1, corner + steps + 2, corner + 1]
+  end
+end
+gold = Riggle::Material.new(name: "gold", base_color_factor: [1.0, 0.7, 0.2, 1.0], metallic: 0.2, roughness: 0.4)
+
+ripple = Riggle.mesh(points, faces, normals: :smooth, material: gold)
+ripple.write_glb("ripple.glb")
+ripple.write_stl("ripple.stl")
+~~~
+
+`normals: :smooth` suits round shapes and `:flat` shapes with edges, such as a box. `colors:`
+takes `[red, green, blue]` from 0 to 1 for each point, and `uvs:` the texture coordinates
+`[u, v]`. Points can also be objects with `x`, `y`, and `z`, such as the vectors of Larb.
+
+### Animations
+
 Pose an animated glTF model before you read its primitives:
 
 ~~~ruby

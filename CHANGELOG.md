@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Build a model from your own points and faces with `Riggle.mesh`, for example to write a computed surface as an STL or GLB file.
+- Name the valid values for an unknown `normals:` in `Riggle.load`, which ignored it.
 - Write a PNG to the standard output with `riggle render MODEL -`, for example for `| termvas view -`, which shows it in the terminal.
 - Say that a file is not a model in `Riggle.load` and the command, for example for an image. The message was about JSON.
 - Read `.gltf` files that start with a byte order mark, as some editors on Windows write them.

@@ -767,6 +767,10 @@ module Riggle
   module Normals
     module_function
 
+    def check(normals)
+      raise ArgumentError, "unknown normals: #{normals.inspect}; use :keep, :smooth, :force_smooth, or :flat" unless [:keep, :smooth, :force_smooth, :flat, nil].include?(normals)
+    end
+
     # Applies the normals: option of a loader to primitives that share a space.
     def shade(primitives, normals)
       return if normals == :keep
@@ -1434,9 +1438,36 @@ module Riggle
     smaller ? Tessel.decode(bytes, min_size: [size, size]) : Tessel.decode(bytes)
   end
 
+  # Builds a scene of one mesh. Points are arrays of x, y, and z or have these methods, and faces are arrays of three or more indices of points.
+  def self.mesh(points, faces, normals: :keep, uvs: nil, colors: nil, material: nil, name: nil)
+    Normals.check(normals)
+    positions = points.map do |point|
+      x, y, z, *rest = point.is_a?(Array) ? point : [point.x, point.y, point.z]
+      raise ArgumentError, "a point needs three finite numbers, got #{point.inspect}" unless rest.empty? && [x, y, z].all? { |value| value.is_a?(Numeric) && value.real? && value.to_f.finite? }
+
+      Vec3.new(x: x.to_f, y: y.to_f, z: z.to_f)
+    end
+    { uvs: uvs, colors: colors }.each do |option, values|
+      raise ArgumentError, "#{option} needs one entry for each of the #{positions.length} points, got #{values.length}" if values && values.length != positions.length
+    end
+    indices = faces.flat_map do |first, *others|
+      raise ArgumentError, "a face needs three or more indices of points, got #{[first, *others].inspect}" unless others.length > 1 && [first, *others].all? { |index| index.is_a?(Integer) && index.between?(0, positions.length - 1) }
+
+      others.each_cons(2).flat_map { |second, third| [first, second, third] }
+    end
+    primitive = Primitive.new(
+      positions: positions, indices: indices, material: material,
+      uvs: uvs&.map { |u, v| Vec2.new(x: u, y: v) },
+      colors: colors&.map { |r, g, b, a| Color.new(r: r, g: g, b: b, a: a || 1.0) }
+    )
+    Normals.shade([primitive], normals)
+    Scene.new(meshes: [Mesh.new(name: name, primitives: [primitive])], materials: [material].compact)
+  end
+
   module_function
 
   def load(path, **options)
+    Normals.check(options.fetch(:normals, :keep))
     case File.extname(path).downcase
     when ".obj" then OBJ.load(path, **options)
     when ".stl" then STL.load(path, **options)
