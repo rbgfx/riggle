@@ -329,6 +329,10 @@ RSpec.describe Riggle do
       path = File.join(directory, "malformed.gltf")
       File.write(path, JSON.generate(document)[0..-3])
       expect { Riggle.load(path) }.to raise_error(ArgumentError, /invalid glTF JSON/)
+      File.binwrite(path, "\x89PNG\r\n")
+      expect { Riggle.load(path) }.to raise_error(ArgumentError, "malformed.gltf is not an OBJ, glTF, STL, or PLY file")
+      File.write(path, "\uFEFF\n #{JSON.generate(document)}")
+      expect { Riggle.load(path) }.not_to raise_error
       changes.each do |message, change|
         invalid = JSON.parse(JSON.generate(document))
         change.call(invalid)
@@ -1667,6 +1671,7 @@ RSpec.describe Riggle do
     end
 
     it "names what is wrong" do
+      File.binwrite("photo.png", "\x89PNG\r\n")
       {
         ["render", "tent.obj", "tent.gif"] => "the image must end in .png, .jpg, or .jpeg",
         ["render", "tent.obj", "tent.png", "--size", "0x9"] => "invalid argument: --size 0x9",
@@ -1674,6 +1679,7 @@ RSpec.describe Riggle do
         ["convert", "tent.obj", "tent.stl", "--time", "1"] => "the model has no animation",
         ["convert", "move.gltf", "move.stl", "--clip", "run"] => "unknown clip: run; the model has fall",
         ["convert", "tent.obj", "tent.stl", "--scale", "0"] => "--scale must be greater than 0",
+        ["info", "photo.png"] => "photo.png is not an OBJ, glTF, STL, or PLY file",
         ["info", "none.obj"] => "no such file: none.obj"
       }.each do |arguments, message|
         _, error, status = riggle(*arguments)

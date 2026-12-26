@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+- Say that a file is not a model in `Riggle.load` and the command, for example for an image. The message was about JSON.
+- Read `.gltf` files that start with a byte order mark, as some editors on Windows write them.
+
 ## [0.8.0] - 2026-12-26
 
 - Add the `riggle` command. `riggle info model.glb` shows what is in a model, and `riggle convert model.glb model.stl` writes GLB, OBJ, STL, and PLY files, in the pose of an animation with `--clip` and `--time`, and in another unit with `--scale`.

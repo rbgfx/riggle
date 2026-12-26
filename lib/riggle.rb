@@ -1320,12 +1320,16 @@ module Riggle
     private_class_method :transform_uvs
 
     # Some exporters write names in another encoding, which must not keep the model from loading.
-    def parse_json(bytes) = JSON.parse(bytes.dup.force_encoding(Encoding::UTF_8).scrub)
+    def parse_json(bytes) = JSON.parse(bytes.dup.force_encoding(Encoding::UTF_8).scrub.delete_prefix("\uFEFF"))
     private_class_method :parse_json
 
     def document(path)
       bytes = File.binread(path)
-      return [parse_json(bytes), nil] unless bytes.start_with?("glTF")
+      unless bytes.start_with?("glTF")
+        raise ArgumentError, "#{File.basename(path)} is not an OBJ, glTF, STL, or PLY file" unless bytes.match?(/\A(\xEF\xBB\xBF)?\s*\{/n)
+
+        return [parse_json(bytes), nil]
+      end
       raise ArgumentError, "invalid GLB" unless bytes.bytesize >= 12 && bytes.byteslice(4, 8).unpack("L<2") == [2, bytes.bytesize]
       cursor = 12
       json = nil
