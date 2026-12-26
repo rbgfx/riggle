@@ -86,6 +86,8 @@ needs Tessel and the [RBGL](https://github.com/rbgfx/rbgl) gem, version 1.2.0 or
 but no window. `--turn` goes around the model and `--tilt` above it, in degrees. `--size
 1280x960` and `--background "#223344"` change the picture. Without a background, PNG
 files are transparent. Models for 3D printers often need `--up z`.
+`riggle render robot.glb - | termvas view -` shows the picture in the terminal with
+[Termvas](https://github.com/rbgfx/termvas).
 
 Get every primitive of a model in world space. This works the same for every
 format:

@@ -1637,6 +1637,12 @@ RSpec.describe Riggle do
       expect(Riggle.load("move.stl").bounds.min.to_a).to eq([0.0, 4.0, 0.0])
     end
 
+    it "writes a picture to the standard output" do
+      output, _, status = riggle("render", "tent.obj", "-", "--size", "20x10")
+      image = Tessel::PNG.decode(output.b)
+      expect([status.success?, image.width, image.height, File.exist?("-")]).to eq([true, 20, 10, false])
+    end
+
     it "draws a model from the side that the options choose" do
       # The front is red, the back is blue, and the top is green.
       corners = { "1 0 0" => [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]], "0 0 1" => [[-1, -1, -1], [-1, 1, -1], [1, 1, -1], [1, -1, -1]], "0 1 0" => [[-1, 1, 1], [1, 1, 1], [1, 1, -1], [-1, 1, -1]] }

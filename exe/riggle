@@ -19,7 +19,8 @@ USAGE = <<~TEXT
   info shows what is in OBJ, glTF, STL, and PLY files.
   convert writes a GLB, OBJ, STL, or PLY file, which the name of OUTPUT selects. --clip and --time
   pose an animated model, and --scale 1000 turns meters into the millimeters of most 3D printers.
-  render draws a picture of 640x480 pixels, a PNG or JPEG file. --turn goes around
+  render draws a picture of 640x480 pixels, a PNG or JPEG file. With - as the name of the
+  image, a PNG goes to the standard output. --turn goes around
   the model, 30 degrees by default, and --tilt goes above it, 20 degrees by default. Models for 3D
   printers often lie on their back without --up z. Without --background, PNG files are transparent.
 TEXT
@@ -68,7 +69,7 @@ def pose(scene, name, time)
 end
 
 def render(input, output, clip:, time:, **options)
-  extension = File.extname(output).downcase
+  extension = output == "-" ? ".png" : File.extname(output).downcase
   raise ArgumentError, "the image must end in .png, .jpg, or .jpeg" unless %w[.png .jpg .jpeg].include?(extension)
 
   scene = load(input, images: true, preview: options.values_at(:width, :height).compact.max || 640)
@@ -81,7 +82,10 @@ def render(input, output, clip:, time:, **options)
   options[:background] ||= "#ffffff" unless extension == ".png"
   scan = File.extname(input).downcase == ".ply"
   linear = %w[.glb .gltf].include?(File.extname(input).downcase)
-  Riggle::Preview.render(scene.world_primitives, normals: scan ? :smooth : :flat, linear_colors: linear, **options).write(output)
+  image = Riggle::Preview.render(scene.world_primitives, normals: scan ? :smooth : :flat, linear_colors: linear, **options)
+  return $stdout.binmode.write(Tessel::PNG.encode(Tessel::Image.from_rgba(image.width, image.height, image.to_rgba_bytes))) if output == "-"
+
+  image.write(output)
   puts output
 end
 
