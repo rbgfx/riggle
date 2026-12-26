@@ -300,7 +300,7 @@ module Riggle
     module_function
 
     def apply(primitive, skin, scene, method: :lbs)
-      raise ArgumentError, "unknown skinning method: #{method}" unless %i[lbs dqs].include?(method.to_sym)
+      raise ArgumentError, "unknown skinning method: #{method}; use :lbs or :dqs" unless %i[lbs dqs].include?(method.to_sym)
       return primitive.positions.dup unless skin
       matrices = joint_matrices(primitive, skin, scene)
       return apply_dual_quaternions(primitive, matrices) if method.to_sym == :dqs && matrices.all? { |matrix| rigid_transform?(matrix) }
@@ -308,7 +308,7 @@ module Riggle
     end
 
     def apply_normals(primitive, skin, scene, method: :lbs)
-      raise ArgumentError, "unknown skinning method: #{method}" unless %i[lbs dqs].include?(method.to_sym)
+      raise ArgumentError, "unknown skinning method: #{method}; use :lbs or :dqs" unless %i[lbs dqs].include?(method.to_sym)
       return nil unless primitive.normals
       return primitive.normals.map(&:dup) unless skin
 

@@ -4,6 +4,7 @@
 
 - Add the `riggle` command. `riggle info model.glb` shows what is in a model, and `riggle convert model.glb model.stl` writes GLB, STL, and PLY files, in the pose of an animation with `--clip` and `--time`, and in another unit with `--scale`.
 - Replace bytes that are not UTF-8 in glTF files. In the path of an animation, they raised an `EncodingError`, and in names they left strings that Ruby cannot process.
+- Name the valid values when an option has an unknown one.
 
 ## [0.7.0] - 2026-12-26
 
