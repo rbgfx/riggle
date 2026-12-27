@@ -155,7 +155,13 @@ module Riggle
     private_class_method :draw_edges
 
     def draw_elements(context, primitive)
-      vertices, indices = primitive.to_rbgl(layout: :position_normal_uv_color, warnings: false)
+      layout = ::RBGL::Engine::VertexLayout.new do
+        attribute :position, 3
+        attribute :normal, 3
+        attribute :uv, 2 if primitive.uvs
+        attribute :color, 4 if primitive.colors
+      end
+      vertices, indices = primitive.to_rbgl(layout: layout, warnings: false)
       context.bind_vertex_buffer(vertices)
       context.bind_index_buffer(indices)
       context.draw_elements(primitive.mode, (primitive.indices || primitive.positions).length)

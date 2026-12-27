@@ -14,10 +14,10 @@ module Riggle
 
       missing = layout.attributes.keys.filter { |name| %i[normal uv color].include?(name) && primitive.public_send(attribute_source(name)).nil? }
       warn "Riggle::RBGL: filling missing attributes: #{missing.join(', ')}" if warnings && missing.any?
-      vertices = primitive.positions.each_index.map do |index|
-        layout.attributes.keys.to_h { |name| [name, attribute_value(primitive, name, index)] }
-      end
-      [engine::VertexBuffer.from_array(layout, vertices), engine::IndexBuffer.new(primitive.indices || (0...primitive.positions.length).to_a)]
+      buffer = engine::VertexBuffer.new(layout)
+      names = layout.attributes.keys
+      primitive.positions.each_index { |index| buffer.add_vertex(**names.to_h { |name| [name, attribute_value(primitive, name, index)] }) }
+      [buffer, engine::IndexBuffer.new(primitive.indices || (0...primitive.positions.length).to_a)]
     end
 
     def build_layout(primitive)

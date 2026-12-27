@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Draw large models in about 20% less time in `riggle render`, and convert them for RBGL with less memory.
 - Explain OBJ and glTF files with vertices that are not finite, as for STL and PLY files.
 - Show the triangles of a model with `--edges "#000000"` in `riggle render` and `riggle view`. It needs rbgl 1.5.0 or newer.
 - Turn a glTF model upright for 3D printers with `riggle convert robot.glb robot.stl --up z`. Models lay on their back there.
