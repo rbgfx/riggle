@@ -1102,6 +1102,8 @@ RSpec.describe Riggle do
       relief, unknown, plain = Riggle.load(path).materials
 
       expect(relief.normal_texture.inspect.length).to be < 1000
+      # The file goes into a GLB as it is.
+      expect(relief.normal_texture.encoded).to eq(File.binread(File.join(directory, "relief.png")))
       expect([relief.normal_texture.image[0, 0], relief.normal_scale]).to eq([[128, 128, 255, 255], 0.5])
       expect { expect(unknown.normal_texture.image).to be_nil }.to output(/skipped an image.*relief\.webp/).to_stderr
       expect([unknown.normal_scale, plain.normal_texture, plain.normal_scale]).to eq([1.0, nil, nil])

@@ -118,6 +118,8 @@ module Riggle
 
     # Copies the PNG or JPEG file of an image that is not loaded, and writes all others as PNG. Warns about images that it cannot read.
     def image_bytes(reference)
+      return reference.encoded if reference.encoded&.start_with?(*IMAGE_TYPES.keys)
+
       bytes = File.binread(reference.path) if !reference.image && reference.path && File.file?(reference.path)
       return bytes if !reference.image && bytes&.start_with?(*IMAGE_TYPES.keys)
 

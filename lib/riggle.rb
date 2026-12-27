@@ -158,10 +158,12 @@ module Riggle
   Material = Struct.new(:name, :base_color_factor, :base_color_texture, :emissive, :alpha_mode, :metallic, :roughness, :metallic_roughness_texture, :emissive_texture, :alpha_cutoff, :double_sided, :unlit, :transmission, :ior, :normal_texture, :normal_scale, keyword_init: true)
   # An image that is decoded when it is first asked for.
   class EncodedImage
+    attr_reader :bytes
+
     def initialize(bytes, name) = (@bytes, @name = bytes, name)
 
     def decode
-      Riggle.decode_image(@bytes, nil)
+      Riggle.decode_image(bytes, nil)
     rescue Tessel::UnsupportedError
       warn "Riggle: skipped an image that Tessel cannot decode: #{@name}"
     end
@@ -176,6 +178,9 @@ module Riggle
       self.image = self[:image].decode if self[:image].is_a?(EncodedImage)
       self[:image]
     end
+
+    # Returns the file of an image that is not decoded yet.
+    def encoded = self[:image].is_a?(EncodedImage) ? self[:image].bytes : nil
   end
   MorphTarget = Struct.new(:positions, :normals, keyword_init: true)
   Primitive = Struct.new(:positions, :normals, :uvs, :colors, :indices, :material, :joints, :weights, :targets, :mode, keyword_init: true) do
