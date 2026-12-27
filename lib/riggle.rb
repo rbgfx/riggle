@@ -662,6 +662,12 @@ module Riggle
       end
     end
 
+    # Returns a scene with at most this number of triangles in the current pose, or as few as the shape allows.
+    # It keeps the materials, texture coordinates, and colors, but no nodes or animations.
+    def simplify(triangles, sub_scene = default_scene)
+      Scene.new(meshes: [Mesh.new(primitives: Simplifier.simplify(world_primitives(sub_scene), triangles))], materials: materials)
+    end
+
     # Counts the edges of triangles without a neighbor on the other side, in the current pose. A solid for a 3D printer
     # has none. Points closer together than a millionth of the model count as one, because calculated points rarely
     # meet exactly, and neighbors must face the same side.
@@ -1565,6 +1571,7 @@ module Riggle
 end
 
 require_relative "riggle/meshopt"
+require_relative "riggle/simplifier"
 require_relative "riggle/stl"
 require_relative "riggle/ply"
 require_relative "riggle/glb"

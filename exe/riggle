@@ -13,6 +13,7 @@ trap("INT") { exit 130 }
 USAGE = <<~TEXT
   usage: riggle info FILE...
          riggle convert INPUT OUTPUT [--clip NAME] [--time SECONDS] [--scale N] [--up y|z]
+                        [--triangles N]
          riggle render INPUT IMAGE [--clip NAME] [--time SECONDS] [--size WxH]
                        [--turn DEGREES] [--tilt DEGREES] [--up y|z] [--background COLOR]
                        [--edges COLOR]
@@ -23,6 +24,7 @@ USAGE = <<~TEXT
   pose an animated model, and --scale 1000 turns meters into the millimeters of most 3D printers.
   --up z turns a model whose y axis points up, as in glTF files, for 3D printers, where the z axis
   does. --up y turns it back.
+  --triangles 5000 leaves out the triangles that the shape needs least, for example of a scan.
   render draws a picture of 640x480 pixels, a PNG or JPEG file. With - as the name of the
   image, a PNG goes to the standard output. --turn goes around
   the model, 30 degrees by default, and --tilt goes above it, 20 degrees by default. Models for 3D
@@ -204,20 +206,27 @@ begin
 
     ARGV.each { |path| describe(path, load(path)) }
   when "convert"
-    clip = time = scale = up = nil
+    clip = time = scale = up = triangles = nil
     OptionParser.new do |opts|
       opts.on("--clip NAME") { |value| clip = value }
       opts.on("--time SECONDS", Float) { |value| time = value }
       opts.on("--scale N", Float) { |value| scale = value }
       opts.on("--up AXIS", %i[y z]) { |value| up = value }
+      opts.on("--triangles N", Integer) { |value| triangles = value }
     end.parse!(ARGV)
     raise ArgumentError, "convert needs an input and an output file" unless ARGV.length == 2
     raise ArgumentError, "--scale must be greater than 0" if scale && !scale.positive?
+    raise ArgumentError, "--triangles must be greater than 0" if triangles && !triangles.positive?
 
     input, output = ARGV
     writer = WRITERS.fetch(File.extname(output).downcase) { raise ArgumentError, "the output must end in .glb, .obj, .stl, or .ply" }
     scene = load(input, images: [Riggle::GLB, Riggle::OBJ].include?(writer))
     pose(scene, clip, time || 0.0) if clip || time
+    if triangles
+      scene = scene.simplify(triangles)
+      left = scene.world_primitives.sum { |primitive| primitive.mode == :triangles ? (primitive.indices || primitive.positions).length / 3 : 0 }
+      warn "warning: the shape needs #{left} triangles" if left > triangles
+    end
     primitives = scene.world_primitives
     if scale
       primitives = primitives.map { |primitive| primitive.dup.tap { |copy| copy.positions = copy.positions.map { |position| position * scale } } }

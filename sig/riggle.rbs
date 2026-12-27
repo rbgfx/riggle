@@ -232,6 +232,7 @@ module Riggle
     def blend_poses: (pose first, pose second, Numeric weight) -> pose
     def reset_pose!: () -> Scene
 
+    def simplify: (Integer triangles, ?SubScene? sub_scene) -> Scene
     def open_edges: (?SubScene? sub_scene) -> Integer
     def volume: (?SubScene? sub_scene) -> Float
     def write_glb: (path) -> path

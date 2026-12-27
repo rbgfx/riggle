@@ -21,6 +21,7 @@ Riggle turns common 3D asset files into small Ruby scene objects: meshes, primit
 - glTF JSON and GLB loading, including data URI buffers and accessors.
 - STL and PLY loading for 3D prints and scans, as text and binary.
 - GLB, OBJ, STL, and PLY export of any model in its current pose.
+- Simplification of scans and other detailed models to a number of triangles.
 - A command that shows what is in a model and converts it.
 - Node transforms, materials, and multiple scenes.
 - Animation clips that can be blended.
@@ -72,7 +73,7 @@ Look into a model or convert it without writing Ruby:
 ~~~sh
 riggle info robot.glb
 riggle convert robot.glb robot.stl --clip Wave --time 0.5 --scale 1000 --up z
-riggle convert scan.ply scan.glb
+riggle convert scan.ply scan.glb --triangles 5000
 riggle render robot.glb robot.png --turn 45 --tilt 30
 riggle view robot.glb --clip Wave
 ~~~
@@ -86,6 +87,11 @@ there, and `--up y` turns a model for printers back.
 `riggle info` also shows the volume of a solid, or how many edges are open. Many programs for
 3D printers need a surface without holes. `scene.volume` and `scene.open_edges` return the
 same numbers.
+
+`--triangles 5000` leaves out the triangles that the shape needs least, because scans often have
+hundreds of thousands. Flat parts lose the most. Outlines, textures, colors, and materials stay in
+place, and closed shapes stay closed. In Ruby, `scene.simplify(5000)` returns the smaller scene in
+the current pose, without its animations.
 
 `riggle render` draws a picture of the whole model with its colors and textures. It
 needs Tessel and the [RBGL](https://github.com/rbgfx/rbgl) gem, version 1.2.0 or newer,

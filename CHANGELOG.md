@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Leave out the triangles that a shape needs least with `riggle convert scan.ply small.glb --triangles 5000` and `Scene#simplify`. Outlines, textures, colors, and materials stay in place, and closed shapes stay closed.
 - Print the version with `riggle -v` too, as the other commands of rbgfx do.
 - Explain wrong colors, texture coordinates, and materials in `Riggle.mesh`.
 - Take the names of colors, such as `white`, in `--background` and `--edges`.

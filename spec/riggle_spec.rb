@@ -1671,6 +1671,38 @@ RSpec.describe Riggle do
     expect([Riggle::Scene.new.open_edges, Riggle::Scene.new.volume]).to eq([0, 0.0])
   end
 
+  it "leaves out the triangles that a shape needs least" do
+    size = 8
+    count = ->(scene) { scene.world_primitives.sum { |primitive| primitive.indices.length / 3 } }
+    walls = [[[0, 0, 1], [1, 0, 0], [0, 1, 0]], [[1, 0, 0], [-1, 0, 0], [0, 1, 0]], [[1, 0, 1], [0, 0, -1], [0, 1, 0]],
+             [[0, 0, 0], [0, 0, 1], [0, 1, 0]], [[0, 1, 1], [1, 0, 0], [0, 0, -1]], [[0, 0, 0], [1, 0, 0], [0, 0, 1]]]
+    steps = (0..size).to_a.product((0..size).to_a).map { |pair| pair.map { |step| step.fdiv(size) } }
+    points = walls.flat_map { |corner, right, up| steps.map { |u, v| corner.zip(right, up).map { |start, x, y| start + x * u + y * v } } }
+    faces = walls.each_index.flat_map do |wall|
+      (0...size).to_a.product((0...size).to_a).map { |row, column| first = wall * (size + 1)**2 + row * (size + 1) + column; [first, first + size + 1, first + size + 2, first + 1] }
+    end
+    [{}, { normals: :flat }, { uvs: steps * 6 }].each do |options|
+      box = Riggle.mesh(points, faces, material: Riggle::Material.new(name: "wood"), **options)
+      small = box.simplify(12)
+      expect([count.call(box), count.call(small), small.open_edges, small.volume.round(9)]).to eq([768, 12, 0, 1.0])
+      primitive = small.world_primitives.first
+      expect(primitive.material.name).to eq("wood")
+      primitive.positions.zip(primitive.uvs).each { |position, uv| expect(points.zip(steps * 6)).to include([position.to_a, uv.to_a]) } if options[:uvs]
+      expect(primitive.normals.map { |normal| normal.to_a.map(&:abs).sort }.uniq).to eq([[0, 0, 1]]) if options[:normals]
+    end
+
+    # An open sheet keeps its outline, and the line between two materials.
+    sheet = steps.map { |u, v| Riggle::Vec3.new(x: u, y: 0.0, z: -v) }
+    halves = faces.first(size * size).flat_map { |a, b, c, d| [a, b, c, a, c, d] }.each_slice(3).partition { |corner,| corner < 27 }
+    parts = halves.map { |half| Riggle::Primitive.new(positions: sheet, indices: half.flatten, material: Riggle::Material.new) }
+    small = Riggle::Scene.new(meshes: [Riggle::Mesh.new(primitives: parts)]).simplify(4)
+    expect(small.world_primitives.map { |part| [part.indices.length, part.bounds.min.x, part.bounds.max.x] }).to eq([[6, 0.0, 0.375], [6, 0.375, 1.0]])
+
+    box = Riggle.mesh(points, faces)
+    expect(count.call(box.simplify(1000))).to eq(768)
+    expect { box.simplify(0) }.to raise_error(ArgumentError, "the number of triangles must be a positive integer, got 0")
+  end
+
   it "converts primitives to RBGL buffers and fills missing attributes" do
     require "riggle/rbgl"
     primitive = Riggle::Primitive.new(
@@ -1865,6 +1897,7 @@ RSpec.describe Riggle do
         ["convert", "tent.obj", "tent.stl", "--time", "1"] => "the model has no animation",
         ["convert", "move.gltf", "move.stl", "--clip", "run"] => "unknown clip: run; the model has fall",
         ["convert", "tent.obj", "tent.stl", "--scale", "0"] => "--scale must be greater than 0",
+        ["convert", "tent.obj", "tent.stl", "--triangles", "0"] => "--triangles must be greater than 0",
         ["view", "tent.obj", "move.gltf"] => "view needs one file",
         ["view", "tent.obj", "--clip", "fall"] => "the model has no animation",
         ["info", "photo.png"] => "photo.png is not an OBJ, glTF, STL, or PLY file",
