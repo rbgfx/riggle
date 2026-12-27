@@ -334,7 +334,9 @@ Use `scene.world_matrices` to place every node; it returns one matrix per entry 
 
 A glTF material has `base_color_factor`, `metallic`, `roughness`, and `emissive`,
 which includes `KHR_materials_emissive_strength`. `metallic_roughness_texture` and
-`emissive_texture` are set when an image refines those values. `double_sided` asks for
+`emissive_texture` are set when an image refines those values. `normal_texture` tilts the
+surface at each point, by `normal_scale` more or less, and is decoded when you first read its
+`image`. The previews of Riggle ignore it. `double_sided` asks for
 both sides of each face, `unlit` for the base color without lighting
 (`KHR_materials_unlit`), and `alpha_mode` `"MASK"` hides what has less alpha than
 `alpha_cutoff`. `transmission` is the part of the light that passes through, from 0 to 1

@@ -68,7 +68,7 @@ module Riggle
 
     # Returns the name and the bytes of the file for each texture.
     def textures(materials, stem)
-      references = materials.compact.flat_map { |material| [material.base_color_texture, material.emissive_texture] }.compact.uniq(&:object_id)
+      references = materials.compact.flat_map { |material| [material.base_color_texture, material.emissive_texture, material.normal_texture] }.compact.uniq(&:object_id)
       number = 0
       references.to_h do |reference|
         bytes = GLB.image_bytes(reference)
@@ -80,7 +80,7 @@ module Riggle
       materials.map do |material|
         color = material&.base_color_factor || [1, 1, 1, 1]
         values = { "Kd" => color.first(3), "d" => color[3], "Ke" => material&.emissive, "Pm" => material&.metallic, "Pr" => material&.roughness }.compact
-        maps = { "map_Kd" => material&.base_color_texture, "map_Ke" => material&.emissive_texture }.compact.filter_map { |keyword, texture| [keyword, textures[texture.object_id]&.first] if textures[texture.object_id] }
+        maps = { "map_Kd" => material&.base_color_texture, "map_Ke" => material&.emissive_texture, "norm" => material&.normal_texture }.compact.filter_map { |keyword, texture| [keyword, textures[texture.object_id]&.first] if textures[texture.object_id] }
         ["newmtl #{names[material.object_id]}", *values.map { |keyword, value| "#{keyword} #{Array(value).map { |part| format("%.9g", part) }.join(" ")}" }, *maps.map { |map| map.join(" ") }].join("\n") << "\n"
       end.join("\n")
     end

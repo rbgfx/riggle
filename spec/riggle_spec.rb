@@ -1091,6 +1091,25 @@ RSpec.describe Riggle do
     end
   end
 
+  it "decodes the normal map of a glTF material when it is read" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "relief.gltf")
+      Tessel::Image.new(1, 1, fill: "#8080ff").write(File.join(directory, "relief.png"))
+      File.binwrite(File.join(directory, "relief.webp"), "RIFF1234WEBP")
+      File.write(path, JSON.generate("asset" => { "version" => "2.0" }, "images" => [{ "uri" => "relief.png" }, { "uri" => "relief.webp" }],
+                                     "textures" => [{ "source" => 0 }, { "source" => 1 }],
+                                     "materials" => [{ "normalTexture" => { "index" => 0, "scale" => 0.5 } }, { "normalTexture" => { "index" => 1 } }, {}]))
+      relief, unknown, plain = Riggle.load(path).materials
+
+      expect(relief.normal_texture.inspect.length).to be < 1000
+      expect([relief.normal_texture.image[0, 0], relief.normal_scale]).to eq([[128, 128, 255, 255], 0.5])
+      expect { expect(unknown.normal_texture.image).to be_nil }.to output(/skipped an image.*relief\.webp/).to_stderr
+      expect([unknown.normal_scale, plain.normal_texture, plain.normal_scale]).to eq([1.0, nil, nil])
+      expect(Riggle.load(path, preview: 64).materials.first.normal_texture).to be_nil
+      expect(Riggle.load(path, load_images: false).materials.first.normal_texture.to_h).to eq(path: File.join(directory, "relief.png"), image: nil)
+    end
+  end
+
   it "tells unlit, double-sided, and masked glTF materials apart" do
     Dir.mktmpdir do |directory|
       path = File.join(directory, "materials.gltf")
@@ -1282,7 +1301,7 @@ RSpec.describe Riggle do
     colors = Array.new(4) { |index| Riggle::Color.new(r: 1, g: index / 4.0, b: 0, a: 1) }
     image = Riggle::TextureRef.new(image: Tessel::Image.new(2, 1, fill: "#ff8000"))
     glass = Riggle::Material.new(name: "Glass", base_color_factor: [1, 0, 0, 0.5], base_color_texture: image, emissive: [0, 2, 4], emissive_texture: image,
-                                 metallic: 0.25, roughness: 0.5, alpha_mode: "MASK", alpha_cutoff: 0.25, double_sided: true, unlit: true, transmission: 0.5, ior: 1.25)
+                                 normal_texture: image, normal_scale: 0.5, metallic: 0.25, roughness: 0.5, alpha_mode: "MASK", alpha_cutoff: 0.25, double_sided: true, unlit: true, transmission: 0.5, ior: 1.25)
     faint = Riggle::Material.new(name: "Faint", base_color_factor: [1, 1, 1, 0.5])
     painted = Riggle::Primitive.new(positions: points, normals: up, uvs: uvs, colors: colors, indices: [1, 2, 3], material: glass)
     dots = Riggle::Primitive.new(positions: points.first(2), mode: :points)
@@ -1298,9 +1317,9 @@ RSpec.describe Riggle do
       expect(first.normals.map(&:to_a).uniq).to eq([[0, 0, 1]])
       expect(first.uvs.map(&:to_a)).to eq([[0, 0.25], [1, 0], [0, 1]])
       expect(first.colors.map(&:to_a)).to eq([[1, 0.25, 0, 1], [1, 0.5, 0, 1], [1, 0.75, 0, 1]])
-      textures = %i[base_color_texture emissive_texture]
+      textures = %i[base_color_texture emissive_texture normal_texture]
       expect(first.material.to_h.except(*textures)).to eq(glass.to_h.except(*textures))
-      expect(textures.map { |name| first.material[name].image.to_rgba_bytes }).to eq([image.image.to_rgba_bytes] * 2)
+      expect(textures.map { |name| first.material[name].image.to_rgba_bytes }).to eq([image.image.to_rgba_bytes] * 3)
       expect([second.mode, second.positions.map(&:to_a)]).to eq([:points, [[14, 9, 9], [5, 0, 0]]])
       expect(third.to_h.values_at(:mode, :indices)).to eq([:lines, [0, 1]])
       expect(third.material.to_h.values_at(:alpha_mode, :metallic, :roughness)).to eq(["BLEND", 0, 1])
@@ -1316,7 +1335,7 @@ RSpec.describe Riggle do
     uvs = [[0, 0], [0, 0.25], [1, 0], [0, 1]].map { |x, y| Riggle::Vec2.new(x: x, y: y) }
     colors = Array.new(4) { |index| Riggle::Color.new(r: 1, g: index / 4.0, b: 0, a: 1) }
     images = ["#ff8000", "#0080ff"].map { |color| Riggle::TextureRef.new(image: Tessel::Image.new(2, 1, fill: color)) }
-    paint = Riggle::Material.new(name: "Red  paint", base_color_factor: [1, 0, 0, 0.5], base_color_texture: images[0], emissive: [0, 2, 4], emissive_texture: images[1], metallic: 0.25, roughness: 0.5)
+    paint = Riggle::Material.new(name: "Red  paint", base_color_factor: [1, 0, 0, 0.5], base_color_texture: images[0], emissive: [0, 2, 4], emissive_texture: images[1], normal_texture: images[1], metallic: 0.25, roughness: 0.5)
     other = Riggle::Material.new(name: "Red paint", base_color_factor: [0, 1, 0, 1])
     parts = [
       Riggle::Primitive.new(positions: points, normals: up, uvs: uvs, colors: colors, indices: [1, 2, 3], material: paint),
@@ -1340,7 +1359,7 @@ RSpec.describe Riggle do
       expect(first.colors.map(&:to_a)).to eq([[1, 0.25, 0, 1], [1, 0.5, 0, 1], [1, 0.75, 0, 1]])
       expect(first.material.to_h.slice(:name, :base_color_factor, :emissive, :metallic, :roughness))
         .to eq(name: "Red paint", base_color_factor: [1, 0, 0, 0.5], emissive: [0, 2, 4], metallic: 0.25, roughness: 0.5)
-      expect(%i[base_color_texture emissive_texture].map { |name| Tessel.read(first.material[name].path)[0, 0] }).to eq([[255, 128, 0, 255], [0, 128, 255, 255]])
+      expect(%i[base_color_texture emissive_texture normal_texture].map { |name| Tessel.read(first.material[name].path)[0, 0] }).to eq([[255, 128, 0, 255], [0, 128, 255, 255], [0, 128, 255, 255]])
       expect([second.material.name, second.material.base_color_factor, second.uvs, second.positions.first.to_a]).to eq(["Red paint_2", [0, 1, 0, 1], nil, [5, 2, 0.125]])
       expect([dots.mode, dots.positions.map(&:to_a)]).to eq([:points, [[14, 9, 9], [5, 0, 0]]])
       expect([lines.mode, lines.indices, lines.uvs.map(&:to_a)]).to eq([:lines, [0, 1, 1, 2], [[0, 0.25], [1, 0], [0, 1]]])

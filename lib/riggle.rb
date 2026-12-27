@@ -155,8 +155,28 @@ module Riggle
     end
   end
 
-  Material = Struct.new(:name, :base_color_factor, :base_color_texture, :emissive, :alpha_mode, :metallic, :roughness, :metallic_roughness_texture, :emissive_texture, :alpha_cutoff, :double_sided, :unlit, :transmission, :ior, keyword_init: true)
-  TextureRef = Struct.new(:path, :image, keyword_init: true)
+  Material = Struct.new(:name, :base_color_factor, :base_color_texture, :emissive, :alpha_mode, :metallic, :roughness, :metallic_roughness_texture, :emissive_texture, :alpha_cutoff, :double_sided, :unlit, :transmission, :ior, :normal_texture, :normal_scale, keyword_init: true)
+  # An image that is decoded when it is first asked for.
+  class EncodedImage
+    def initialize(bytes, name) = (@bytes, @name = bytes, name)
+
+    def decode
+      Riggle.decode_image(@bytes, nil)
+    rescue Tessel::UnsupportedError
+      warn "Riggle: skipped an image that Tessel cannot decode: #{@name}"
+    end
+
+    def inspect = "#<#{self.class} #{@name}>"
+  end
+  private_constant :EncodedImage
+
+  TextureRef = Struct.new(:path, :image, keyword_init: true) do
+    remove_method :image
+    def image
+      self.image = self[:image].decode if self[:image].is_a?(EncodedImage)
+      self[:image]
+    end
+  end
   MorphTarget = Struct.new(:positions, :normals, keyword_init: true)
   Primitive = Struct.new(:positions, :normals, :uvs, :colors, :indices, :material, :joints, :weights, :targets, :mode, keyword_init: true) do
     remove_method :mode
@@ -997,6 +1017,7 @@ module Riggle
         when "Pr" then current.roughness = fields.first.to_f
         when "map_Kd" then current.base_color_texture = TextureRef.new(path: File.expand_path(texture_name(fields), File.dirname(path)))
         when "map_Ke" then current.emissive_texture = TextureRef.new(path: File.expand_path(texture_name(fields), File.dirname(path)))
+        when "norm" then current.normal_texture = TextureRef.new(path: File.expand_path(texture_name(fields), File.dirname(path)))
         end
       end
       result
@@ -1142,7 +1163,7 @@ module Riggle
         TextureRef.new(path: file, image: nil).tap { |ref| undecoded[ref] = [bytes, file ? uri : image["name"] || "image #{index}"] }
       end
       skipped = []
-      # Decodes only the images that a Material holds, because normal maps can take seconds.
+      # Decodes only the images that a Material holds. Normal maps wait until they are used, because they can take seconds.
       decode = lambda do |ref|
         bytes, name = undecoded.delete(ref)
         next ref unless bytes
@@ -1156,10 +1177,15 @@ module Riggle
         end
         ref
       end
+      wait = lambda do |ref|
+        require "tessel" if undecoded.key?(ref)
+        ref.image = EncodedImage.new(*undecoded[ref]) if undecoded.key?(ref)
+        ref
+      end
       textures = json.fetch("textures", []).map { |texture| texture.key?("source") ? reference.call(image_refs, texture["source"], "image") : nil }
       materials = json.fetch("materials", []).map do |material|
         pbr = metallic_roughness(material)
-        texture = ->(mapping) { mapping && decode.call(reference.call(textures, mapping["index"], "texture")) }
+        texture = ->(mapping, read = decode) { mapping && read.call(reference.call(textures, mapping["index"], "texture")) }
         strength = material.dig("extensions", "KHR_materials_emissive_strength", "emissiveStrength")
         emissive = material["emissiveFactor"] || [0, 0, 0]
         Material.new(
@@ -1176,7 +1202,9 @@ module Riggle
           double_sided: material["doubleSided"] || false,
           unlit: material.dig("extensions", "KHR_materials_unlit") ? true : false,
           transmission: material.dig("extensions", "KHR_materials_transmission", "transmissionFactor") || 0.0,
-          ior: material.dig("extensions", "KHR_materials_ior", "ior") || 1.5
+          ior: material.dig("extensions", "KHR_materials_ior", "ior") || 1.5,
+          normal_texture: preview ? nil : texture.call(material["normalTexture"], wait),
+          normal_scale: material["normalTexture"]&.fetch("scale", 1.0)
         )
       end
       warn "Riggle: #{File.basename(path)}: skipped images that Tessel cannot decode: #{skipped.join(", ")}" if skipped.any?

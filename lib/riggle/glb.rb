@@ -98,6 +98,7 @@ module Riggle
           metallicRoughnessTexture: texture.call(material.metallic_roughness_texture)
         }.compact,
         emissiveFactor: emissive.map { |value| (value.to_f / strength).clamp(0, 1) }, emissiveTexture: texture.call(material.emissive_texture),
+        normalTexture: texture.call(material.normal_texture)&.merge(scale: material.normal_scale || 1),
         alphaMode: alpha_mode, alphaCutoff: (material.alpha_cutoff if alpha_mode == "MASK"),
         doubleSided: material.double_sided || false, extensions: (extensions if extensions.any?)
       }.compact

@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Read and write the normal maps of glTF and OBJ materials as `normal_texture` and `normal_scale`. Converting a model lost them.
 - Draw large models in about 20% less time in `riggle render`, and convert them for RBGL with less memory.
 - Explain OBJ and glTF files with vertices that are not finite, as for STL and PLY files.
 - Show the triangles of a model with `--edges "#000000"` in `riggle render` and `riggle view`. It needs rbgl 1.5.0 or newer.

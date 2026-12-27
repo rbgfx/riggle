@@ -100,6 +100,8 @@ module Riggle
     attr_accessor unlit: bool?
     attr_accessor transmission: Numeric?
     attr_accessor ior: Numeric?
+    attr_accessor normal_texture: TextureRef?
+    attr_accessor normal_scale: Numeric?
   end
 
   class MorphTarget < Struct[untyped]
