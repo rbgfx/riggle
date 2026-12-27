@@ -1794,6 +1794,11 @@ RSpec.describe Riggle do
       riggle("render", "lamp.obj", "lamp.png", "--size", "40x30", "--background", "#102030")
       lamp = Tessel.read("lamp.png")
       expect([lamp[0, 0], lamp[20, 18]]).to eq([[16, 32, 48, 255], [0, 255, 0, 255]])
+
+      expect(riggle("render", "lamp.obj", "lamp.png", "--background", "nope")[1]).to start_with("riggle: color must be ")
+
+      riggle("render", "lamp.obj", "lamp.png", "--size", "40x30", "--background", "tomato")
+      expect(Tessel.read("lamp.png")[0, 0]).to eq([255, 99, 71, 255])
     end
 
     it "shows a model in a window that the mouse and the keys control" do

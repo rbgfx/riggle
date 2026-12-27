@@ -89,6 +89,11 @@ rescue LoadError
   raise ArgumentError, "drawing a model needs the rbgl and tessel gems; install them with: gem install rbgl tessel"
 end
 
+# RBGL reads hexadecimal digits, and Tessel also the names of colors.
+def colors(options)
+  options.merge(options.slice(:background, :edges).compact.transform_values { |color| "##{Tessel::Color.pack(color).unpack1("H*")}" })
+end
+
 # A scan is smooth, and the colors of glTF files are linear.
 def looks(input)
   extension = File.extname(input).downcase
@@ -113,7 +118,7 @@ def view(input, clip:, time:, terminal:, width: terminal ? 320 : 640, height: te
   scene = load(input, images: true, preview: [width, height].max)
   pose(scene, clip, time) if time
   playing = find_clip(scene, clip) if clip && !time
-  options = { **looks(input), background: background, **options }
+  options = colors({ **looks(input), background: background, **options })
   primitives = scene.world_primitives
   # An empty model fails before the window opens.
   options[:textures] = Riggle::Preview.load_textures(primitives, [width, height].max)
@@ -181,7 +186,7 @@ def render(input, output, clip:, time:, **options)
   pose(scene, clip, time || 0.0) if clip || time
   load_preview
   options[:background] ||= "#ffffff" unless extension == ".png"
-  image = Riggle::Preview.render(scene.world_primitives, **looks(input), **options)
+  image = Riggle::Preview.render(scene.world_primitives, **looks(input), **colors(options))
   return $stdout.binmode.write(Tessel::PNG.encode(Tessel::Image.from_rgba(image.width, image.height, image.to_rgba_bytes))) if output == "-"
 
   image.write(output)
