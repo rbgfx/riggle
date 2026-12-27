@@ -1530,7 +1530,11 @@ module Riggle
 
       Vec3.new(x: x.to_f, y: y.to_f, z: z.to_f)
     end
-    { uvs: uvs, colors: colors }.each do |option, values|
+    raise ArgumentError, "material needs a Riggle::Material, got #{material.inspect}" unless material.nil? || material.is_a?(Material)
+    { uvs: [uvs, 2..2, "two"], colors: [colors, 3..4, "three or four"] }.each do |option, (values, count, words)|
+      values&.each do |entry|
+        raise ArgumentError, "#{option} needs #{words} numbers for each point, got #{entry.inspect}" unless entry.is_a?(Array) && count.cover?(entry.length) && entry.all?(Numeric)
+      end
       raise ArgumentError, "#{option} needs one entry for each of the #{positions.length} points, got #{values.length}" if values && values.length != positions.length
     end
     indices = faces.flat_map do |first, *others|

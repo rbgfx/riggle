@@ -45,6 +45,9 @@ RSpec.describe Riggle do
     [[0, 1, 3], [0, 1], [0, 1, -1]].each { |face| expect { Riggle.mesh(points, [face]) }.to raise_error(ArgumentError, "a face needs three or more indices of points, got #{face}") }
     expect { Riggle.mesh(points, [0, 1, 2]) }.to raise_error(ArgumentError, /a face needs/)
     expect { Riggle.mesh(points, [[0, 1, 2]], colors: [[1, 0, 0]]) }.to raise_error(ArgumentError, "colors needs one entry for each of the 3 points, got 1")
+    expect { Riggle.mesh(points, [[0, 1, 2]], colors: %w[red red red]) }.to raise_error(ArgumentError, 'colors needs three or four numbers for each point, got "red"')
+    expect { Riggle.mesh(points, [[0, 1, 2]], uvs: [[0, 0], nil, [1, 1]]) }.to raise_error(ArgumentError, "uvs needs two numbers for each point, got nil")
+    expect { Riggle.mesh(points, [[0, 1, 2]], material: "red") }.to raise_error(ArgumentError, 'material needs a Riggle::Material, got "red"')
     expect { Riggle.mesh(points, [[0, 1, 2]], normals: :round) }.to raise_error(ArgumentError, /unknown normals: :round; use :keep/)
     expect { Riggle.load("model.obj", normals: :round) }.to raise_error(ArgumentError, /unknown normals: :round/)
   end

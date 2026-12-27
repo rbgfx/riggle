@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Explain wrong colors, texture coordinates, and materials in `Riggle.mesh`.
 - Take the names of colors, such as `white`, in `--background` and `--edges`.
 - Read colors of MTL files with a single number, such as `Kd 0.5`, as gray, and `d -halo 0.8` as an opacity.
 - Explain wrong colors of glTF materials, and name damaged images.
