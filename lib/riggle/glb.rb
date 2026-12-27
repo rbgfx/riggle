@@ -35,7 +35,10 @@ module Riggle
       add = ->(values, type) { accessor(json, data, values.flatten.pack("e*"), 5126, type, used.length, 34_962) }
       positions = primitive.positions.values_at(*used).map(&:to_a)
       attributes = { POSITION: add.call(positions, "VEC3") }
-      json[:accessors].last.update(min: single(positions.transpose.map(&:min)), max: single(positions.transpose.map(&:max)))
+      limits = [:min, :max].to_h { |name| [name, single(positions.transpose.map(&name))] }
+      raise ArgumentError, "the model is too large for a GLB file" unless limits.values.flatten.all?(&:finite?)
+
+      json[:accessors].last.update(limits)
       if primitive.normals&.none?(&:nil?)
         attributes[:NORMAL] = add.call(primitive.normals.values_at(*used).map { |normal| normal.dot(normal).zero? ? [0, 0, 1] : normal.normalize.to_a }, "VEC3")
       end

@@ -906,7 +906,10 @@ module Riggle
         case fields.shift
         when "v"
           colors[positions.length] = Color.new(r: fields[3].to_f, g: fields[4].to_f, b: fields[5].to_f, a: 1.0) if fields.length >= 6
-          positions << Vec3.new(x: fields[0].to_f, y: fields[1].to_f, z: fields[2].to_f)
+          x, y, z = fields[0].to_f, fields[1].to_f, fields[2].to_f
+          raise ArgumentError, "OBJ vertices must be finite" unless x.finite? && y.finite? && z.finite?
+
+          positions << Vec3.new(x: x, y: y, z: z)
         when "vt" then uvs << Vec2.new(x: fields[0].to_f, y: 1.0 - fields[1].to_f)
         when "vn" then normal_values << Vec3.new(x: fields[0].to_f, y: fields[1].to_f, z: fields[2].to_f)
         when "usemtl" then material_name = fields.join(" ")
@@ -1201,6 +1204,8 @@ module Riggle
           end
           vectors = ->(name, from) { attribute.call(name, "VEC3", from: from)&.map { |v| Vec3.new(x: v[0], y: v[1], z: v[2]) } }
           positions = vectors.call("POSITION", attributes)
+          raise ArgumentError, "glTF vertices must be finite" unless positions.all? { |point| point.x.finite? && point.y.finite? && point.z.finite? }
+
           influences = lambda do |name|
             sets = attributes.keys.grep(/\A#{name}_\d+\z/).sort_by { |key| key[/\d+/].to_i }.map { |key| attribute.call(key, "VEC4") }
             sets.length < 2 ? sets.first : sets.transpose.map { |values| values.flatten(1) }

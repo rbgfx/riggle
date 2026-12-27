@@ -1826,4 +1826,22 @@ RSpec.describe Riggle do
       end
     end
   end
+
+  it "explains vertices that are not finite" do
+    Dir.mktmpdir do |dir|
+      obj, glb = %w[a.obj a.glb].map { |name| File.join(dir, name) }
+      File.write(obj, "v 0 0 0\nv 1 0 0\nv 0 1e999 0\nf 1 2 3\n")
+      expect { Riggle.load(obj) }.to raise_error(ArgumentError, "OBJ vertices must be finite")
+
+      faces = [[0, 1, 2]]
+      expect { Riggle.mesh([[0, 0, 0], [1, 0, 0], [0, 1e39, 0]], faces).write_glb(glb) }.to raise_error(ArgumentError, "the model is too large for a GLB file")
+
+      Riggle.mesh([[0, 0, 0], [1, 0, 0], [0, 7.5, 0]], faces).write_glb(glb)
+      bytes = File.binread(glb)
+      place = bytes.rindex([7.5].pack("e"))
+      bytes[place, 4] = [Float::NAN].pack("e")
+      File.binwrite(glb, bytes)
+      expect { Riggle.load(glb) }.to raise_error(ArgumentError, "glTF vertices must be finite")
+    end
+  end
 end
