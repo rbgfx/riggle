@@ -15,6 +15,7 @@ USAGE = <<~TEXT
          riggle convert INPUT OUTPUT [--clip NAME] [--time SECONDS] [--scale N] [--up y|z]
          riggle render INPUT IMAGE [--clip NAME] [--time SECONDS] [--size WxH]
                        [--turn DEGREES] [--tilt DEGREES] [--up y|z] [--background COLOR]
+                       [--edges COLOR]
          riggle view INPUT [--clip NAME] [--terminal] [the options of render]
 
   info shows what is in OBJ, glTF, STL, and PLY files.
@@ -26,6 +27,7 @@ USAGE = <<~TEXT
   image, a PNG goes to the standard output. --turn goes around
   the model, 30 degrees by default, and --tilt goes above it, 20 degrees by default. Models for 3D
   printers often lie on their back without --up z. Without --background, PNG files are transparent.
+  --edges "#000000" draws lines around each triangle.
   view shows the model in a window, or in the terminal with --terminal. Drag the mouse or use the
   arrow keys to turn it, and scroll or press + and - to zoom. q quits. --clip plays an animation.
 TEXT
@@ -236,6 +238,7 @@ begin
       opts.on("--tilt DEGREES", Float) { |value| options[:tilt] = value }
       opts.on("--up AXIS", %i[y z]) { |value| options[:up] = value }
       opts.on("--background COLOR") { |value| options[:background] = value }
+      opts.on("--edges COLOR") { |value| options[:edges] = value }
       opts.on("--terminal") { options[:terminal] = true } if command == "view"
     end.parse!(ARGV)
     if command == "view"

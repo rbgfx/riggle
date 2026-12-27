@@ -1710,6 +1710,22 @@ RSpec.describe Riggle do
       expect([status.success?, image.width, image.height, File.exist?("-")]).to eq([true, 20, 10, false])
     end
 
+    it "draws lines around the triangles" do
+      File.write("square.obj", "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n")
+      arguments = ["render", "square.obj", "square.png", "--size", "60x60", "--turn", "0", "--tilt", "0", "--edges", "#ff0000"]
+      unless RBGL::Engine::Pipeline.method_defined?(:depth_bias=)
+        expect(riggle(*arguments)[1]).to include("needs rbgl 1.5.0")
+        next
+      end
+      riggle(*arguments)
+      image = Tessel.read("square.png")
+      red = 60.times.map { |x| 60.times.count { |y| (pixel = image[x, y]) && pixel[0] > pixel[1] + 60 } }
+
+      # The diagonal is one point of a column, and the sides of the square are whole columns.
+      expect(red[10...50]).to all(be_between(3, 8))
+      expect(red.max).to be > 50
+    end
+
     it "draws a model from the side that the options choose" do
       # The front is red, the back is blue, and the top is green.
       corners = { "1 0 0" => [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]], "0 0 1" => [[-1, -1, -1], [-1, 1, -1], [1, 1, -1], [1, -1, -1]], "0 1 0" => [[-1, 1, 1], [1, 1, 1], [1, 1, -1], [-1, 1, -1]] }

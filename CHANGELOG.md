@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Show the triangles of a model with `--edges "#000000"` in `riggle render` and `riggle view`. It needs rbgl 1.5.0 or newer.
 - Turn a glTF model upright for 3D printers with `riggle convert robot.glb robot.stl --up z`. Models lay on their back there.
 - Show in `riggle info` whether a model is a solid without holes, and its volume. `Scene#open_edges` and `Scene#volume` return the numbers.
 - Look at a model from all sides with `riggle view model.glb`, which opens a window that the mouse and the arrow keys control, and play an animation with `--clip`. With `--terminal`, the model appears in the terminal.

@@ -17,12 +17,15 @@ module Riggle
     # The angles are in degrees: `turn` goes around the model from its front, and `tilt` goes up from its side.
     # `normals` are for shapes without any, and colors of glTF files are linear. With `bounds`, the picture shows
     # this space, and its scale is the same from every side. `smoothing: 1` takes less time, and so does
-    # passing the `textures` of load_textures to each picture of the same model. Returns an RBGL framebuffer.
-    def render(primitives, width: 640, height: 480, turn: 30, tilt: 20, up: :y, background: nil, normals: :flat, linear_colors: true, zoom: 1, bounds: nil, smoothing: SMOOTHING, textures: load_textures(primitives, [width, height].max))
+    # passing the `textures` of load_textures to each picture of the same model. `edges` is the color of lines around
+    # each triangle. Returns an RBGL framebuffer.
+    def render(primitives, width: 640, height: 480, turn: 30, tilt: 20, up: :y, background: nil, normals: :flat, linear_colors: true, zoom: 1, bounds: nil, edges: nil, smoothing: SMOOTHING, textures: load_textures(primitives, [width, height].max))
       # Older versions darken translucent colors over a transparent background.
       if Gem::Version.new(::RBGL::VERSION) < Gem::Version.new("1.2.0")
         raise UnsupportedError, "drawing a model needs rbgl 1.2.0 or newer; install it with: gem install rbgl"
       end
+      raise UnsupportedError, "drawing edges needs rbgl 1.5.0 or newer; install it with: gem install rbgl" if edges && !::RBGL::Engine::Pipeline.method_defined?(:depth_bias=)
+
       primitives = primitives.reject { |primitive| (primitive.indices || primitive.positions).empty? }
       raise ArgumentError, "the model has nothing to draw" if primitives.empty?
 
@@ -37,6 +40,7 @@ module Riggle
         light: (toward + above * 0.7 - right * 0.5).normalize
       )
       order(primitives, toward).each { |primitive| draw(context, primitive, textures, linear_colors, smoothing) }
+      draw_edges(context, primitives.select { |primitive| primitive.mode == :triangles }, Larb::Color.from_hex(edges)) if edges
       smoothing == 1 ? context.framebuffer : context.framebuffer.downsample(smoothing)
     end
 
@@ -134,12 +138,29 @@ module Riggle
       glowing = glow.any?(&:positive?)
       context.bind_pipeline(pipeline(material, lit: primitive.mode == :triangles && !material.unlit, textured: !texels.nil?, colored: !primitive.colors.nil?, glowing: glowing, glow_textured: glowing && !glow_texels.nil?, smoothing: smoothing))
       context.set_uniforms(base: base, glow: glow, texels: texels, glow_texels: glow_texels, power: power, cutoff: material.alpha_cutoff || 0.5)
+      draw_elements(context, primitive)
+    end
+    private_class_method :draw
+
+    def draw_edges(context, primitives, color)
+      context.bind_pipeline(::RBGL::Engine::Pipeline.create do
+        vertex { |input, uniforms, output| output.position = uniforms.camera * input.position.to_vec4 }
+        fragment { |_, _, output| output.color = color }
+        self.cull_mode = :none
+        self.wireframe = true
+        self.depth_bias = -0.002
+      end)
+      primitives.each { |primitive| draw_elements(context, primitive) }
+    end
+    private_class_method :draw_edges
+
+    def draw_elements(context, primitive)
       vertices, indices = primitive.to_rbgl(layout: :position_normal_uv_color, warnings: false)
       context.bind_vertex_buffer(vertices)
       context.bind_index_buffer(indices)
       context.draw_elements(primitive.mode, (primitive.indices || primitive.positions).length)
     end
-    private_class_method :draw
+    private_class_method :draw_elements
 
     def pipeline(material, lit:, textured:, colored:, glowing:, glow_textured:, smoothing:)
       translucent = translucent?(material)
