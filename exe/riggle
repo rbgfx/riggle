@@ -108,6 +108,7 @@ def view(input, clip:, time:, terminal:, width: terminal ? 320 : 640, height: te
   options = { **looks(input), background: background, **options }
   primitives = scene.world_primitives
   # An empty model fails before the window opens.
+  options[:textures] = Riggle::Preview.load_textures(primitives, [width, height].max)
   Riggle::Preview.render(primitives, width: 1, height: 1, **options)
   # The camera stays where it is while the model moves.
   poses = playing ? (0..8).map { |step| scene.apply_pose!(playing.sample(playing.duration * step / 8.0)).bounds } : [scene.bounds]

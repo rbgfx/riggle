@@ -16,8 +16,9 @@ module Riggle
 
     # The angles are in degrees: `turn` goes around the model from its front, and `tilt` goes up from its side.
     # `normals` are for shapes without any, and colors of glTF files are linear. With `bounds`, the picture shows
-    # this space, and its scale is the same from every side. `smoothing: 1` takes less time. Returns an RBGL framebuffer.
-    def render(primitives, width: 640, height: 480, turn: 30, tilt: 20, up: :y, background: nil, normals: :flat, linear_colors: true, zoom: 1, bounds: nil, smoothing: SMOOTHING)
+    # this space, and its scale is the same from every side. `smoothing: 1` takes less time, and so does
+    # passing the `textures` of load_textures to each picture of the same model. Returns an RBGL framebuffer.
+    def render(primitives, width: 640, height: 480, turn: 30, tilt: 20, up: :y, background: nil, normals: :flat, linear_colors: true, zoom: 1, bounds: nil, smoothing: SMOOTHING, textures: load_textures(primitives, [width, height].max))
       # Older versions darken translucent colors over a transparent background.
       if Gem::Version.new(::RBGL::VERSION) < Gem::Version.new("1.2.0")
         raise UnsupportedError, "drawing a model needs rbgl 1.2.0 or newer; install it with: gem install rbgl"
@@ -35,9 +36,14 @@ module Riggle
         toward: toward,
         light: (toward + above * 0.7 - right * 0.5).normalize
       )
-      textures = Hash.new { |known, reference| known[reference] = texture(reference, [width, height].max) }.compare_by_identity
       order(primitives, toward).each { |primitive| draw(context, primitive, textures, linear_colors, smoothing) }
       smoothing == 1 ? context.framebuffer : context.framebuffer.downsample(smoothing)
+    end
+
+    # The size is how many pixels of a picture a model fills.
+    def load_textures(primitives, size)
+      references = primitives.select(&:uvs).flat_map { |primitive| [primitive.material&.base_color_texture, primitive.material&.emissive_texture] }
+      references.compact.each_with_object({}.compare_by_identity) { |reference, known| known[reference] = texture(reference, size) unless known.key?(reference) }
     end
 
     # The directions to the right, to the top, and to the viewer of the picture.
