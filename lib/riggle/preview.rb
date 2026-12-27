@@ -15,8 +15,9 @@ module Riggle
     module_function
 
     # The angles are in degrees: `turn` goes around the model from its front, and `tilt` goes up from its side.
-    # `normals` are for shapes without any, and colors of glTF files are linear. Returns an RBGL framebuffer.
-    def render(primitives, width: 640, height: 480, turn: 30, tilt: 20, up: :y, background: nil, normals: :flat, linear_colors: true)
+    # `normals` are for shapes without any, and colors of glTF files are linear. With `bounds`, the picture shows
+    # this space, and its scale is the same from every side. `smoothing: 1` takes less time. Returns an RBGL framebuffer.
+    def render(primitives, width: 640, height: 480, turn: 30, tilt: 20, up: :y, background: nil, normals: :flat, linear_colors: true, zoom: 1, bounds: nil, smoothing: SMOOTHING)
       # Older versions darken translucent colors over a transparent background.
       if Gem::Version.new(::RBGL::VERSION) < Gem::Version.new("1.2.0")
         raise UnsupportedError, "drawing a model needs rbgl 1.2.0 or newer; install it with: gem install rbgl"
@@ -27,16 +28,16 @@ module Riggle
       primitives = primitives.map { |primitive| primitive.normals ? primitive : primitive.dup }
       Normals.shade(primitives.reject(&:normals), normals)
       right, above, toward = axes(turn, tilt, up)
-      context = ::RBGL::Engine::Context.new(width: width * SMOOTHING, height: height * SMOOTHING)
+      context = ::RBGL::Engine::Context.new(width: width * smoothing, height: height * smoothing)
       context.clear(color: background ? Larb::Color.from_hex(background) : Larb::Color.transparent)
       context.set_uniforms(
-        camera: camera(primitives, right, above, toward, width.fdiv(height)),
+        camera: Larb::Mat4.scaling(zoom, zoom, 1) * camera(primitives, right, above, toward, width.fdiv(height), bounds),
         toward: toward,
         light: (toward + above * 0.7 - right * 0.5).normalize
       )
       textures = Hash.new { |known, reference| known[reference] = texture(reference, [width, height].max) }.compare_by_identity
-      order(primitives, toward).each { |primitive| draw(context, primitive, textures, linear_colors) }
-      context.framebuffer.downsample(SMOOTHING)
+      order(primitives, toward).each { |primitive| draw(context, primitive, textures, linear_colors, smoothing) }
+      smoothing == 1 ? context.framebuffer : context.framebuffer.downsample(smoothing)
     end
 
     # The directions to the right, to the top, and to the viewer of the picture.
@@ -51,14 +52,26 @@ module Riggle
     end
     private_class_method :axes
 
-    def camera(primitives, right, above, toward, aspect)
-      bounds = primitives.map(&:bounds).reduce { |all, other| Bounds.around([all.min, all.max, other.min, other.max]) }
+    # The space that all of these shapes or spaces take.
+    def around(shapes)
+      spaces = shapes.map { |shape| shape.is_a?(Bounds) ? shape : shape.bounds }
+      Bounds.around(spaces.flat_map { |space| [space.min, space.max] })
+    end
+
+    def camera(primitives, right, above, toward, aspect, fixed)
+      bounds = fixed || around(primitives)
       middle = Larb::Vec3[*bounds.center.to_a]
       slope = Math.tan(FOV / 2) / MARGIN
       nearest = -Float::INFINITY
       farthest = Float::INFINITY
       distance = 0.0
-      primitives.each do |primitive|
+      if fixed
+        # The sphere around the space fits from every side.
+        nearest = (Larb::Vec3[*bounds.max.to_a] - middle).length
+        farthest = -nearest
+        distance = nearest * Math.sqrt(1 + 1 / (slope * [aspect, 1].min)**2)
+      end
+      (fixed ? [] : primitives).each do |primitive|
         # Files can hold vertices that nothing uses.
         (primitive.indices ? primitive.positions.values_at(*primitive.indices.uniq) : primitive.positions).each do |position|
           offset = Larb::Vec3[position.x, position.y, position.z] - middle
@@ -105,7 +118,7 @@ module Riggle
     end
     private_class_method :translucent?
 
-    def draw(context, primitive, textures, linear_colors)
+    def draw(context, primitive, textures, linear_colors, smoothing)
       material = primitive.material || Material.new
       texels, glow_texels = [material.base_color_texture, material.emissive_texture].map { |reference| textures[reference] if reference && primitive.uvs }
       power = linear_colors ? GAMMA : 1.0
@@ -113,7 +126,7 @@ module Riggle
       base = [*base.first(3).map { |channel| channel.clamp(0, 1)**power }, base[3] || 1]
       glow = material.emissive.to_a.first(3).map { |channel| channel.clamp(0, 1)**power }
       glowing = glow.any?(&:positive?)
-      context.bind_pipeline(pipeline(material, lit: primitive.mode == :triangles && !material.unlit, textured: !texels.nil?, colored: !primitive.colors.nil?, glowing: glowing, glow_textured: glowing && !glow_texels.nil?))
+      context.bind_pipeline(pipeline(material, lit: primitive.mode == :triangles && !material.unlit, textured: !texels.nil?, colored: !primitive.colors.nil?, glowing: glowing, glow_textured: glowing && !glow_texels.nil?, smoothing: smoothing))
       context.set_uniforms(base: base, glow: glow, texels: texels, glow_texels: glow_texels, power: power, cutoff: material.alpha_cutoff || 0.5)
       vertices, indices = primitive.to_rbgl(layout: :position_normal_uv_color, warnings: false)
       context.bind_vertex_buffer(vertices)
@@ -122,7 +135,7 @@ module Riggle
     end
     private_class_method :draw
 
-    def pipeline(material, lit:, textured:, colored:, glowing:, glow_textured:)
+    def pipeline(material, lit:, textured:, colored:, glowing:, glow_textured:, smoothing:)
       translucent = translucent?(material)
       result = ::RBGL::Engine::Pipeline.create do
         vertex do |input, uniforms, output|
@@ -179,7 +192,7 @@ module Riggle
         result.blend_mode = :alpha
         result.depth_write = false
       end
-      result.point_size = SMOOTHING * 2
+      result.point_size = smoothing * 2
       result
     end
     private_class_method :pipeline

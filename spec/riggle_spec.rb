@@ -1705,6 +1705,54 @@ RSpec.describe Riggle do
       expect([lamp[0, 0], lamp[20, 18]]).to eq([[16, 32, 48, 255], [0, 255, 0, 255]])
     end
 
+    it "shows a model in a window that the mouse and the keys control" do
+      # Stands in for a window. It prints the colors in the middle and at the edge of each picture, and the size and the first pixel of the model.
+      File.write("window.rb", <<~RUBY)
+        require "rbgl"
+        class ScriptedBackend < RBGL::GUI::Backend
+          def initialize = super(80, 60, "")
+          def poll_events
+            sleep(0.03)
+            @events = File.exist?("events.rb") ? eval(File.read("events.rb")) : [] unless @events
+            Array(@events.shift).map { |event| RBGL::GUI::Event.new(event[:type], **event.except(:type)) }
+          end
+          def present(picture)
+            pixels = picture.to_rgba_bytes.unpack("L*")
+            puts [pixels[30 * 80 + 40], pixels[0]].map { |pixel| "%06x" % (pixel & 0xffffff) }.join(" ") + " \#{pixels.count { |pixel| pixel != pixels[0] }} \#{pixels.index { |pixel| pixel != pixels[0] }}"
+          end
+          def wait_events(_timeout = nil) = sleep(0.25)
+          def should_close? = false
+          def close = puts("closed")
+        end
+        RBGL::GUI::BackendFactory.define_singleton_method(:build) { |*, **| ScriptedBackend.new }
+      RUBY
+      show = lambda do |file, *steps, **options|
+        File.write("events.rb", [[], *steps, [], [], [{ type: :key_press, key: :q }]].inspect)
+        output, error, status = Open3.capture3(RbConfig.ruby, "-I#{File.expand_path("../lib", __dir__)}", "-r./window.rb", File.expand_path("../exe/riggle", __dir__), "view", file, "--size", "80x60", *options[:with])
+        expect([error, status.exitstatus, output.lines.last]).to eq(["", 0, "closed\n"])
+        output.lines[0...-1].map { |line| line.split.then { |middle, edge, *numbers| [middle, edge, *numbers.map(&:to_i)] } }
+      end
+      # The front is red, the left side is green, and the top is blue.
+      sides = { "1 0 0" => [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]], "0 1 0" => [[-1, -1, -1], [-1, -1, 1], [-1, 1, 1], [-1, 1, -1]], "0 0 1" => [[-1, 1, 1], [1, 1, 1], [1, 1, -1], [-1, 1, -1]] }
+      File.write("box.obj", [*sides.flat_map { |color, square| square.map { |corner| "v #{corner.join(" ")} #{color}" } }, "f 1 2 3 4", "f 5 6 7 8", "f 9 10 11 12"].join("\n"))
+      seen = ->(*steps) { show.call("box.obj", *steps, with: %w[--turn 0 --tilt 0 --background #000000]).map { |middle, edge, count, _| [%w[red green blue][[4, 2, 0].index { |place| middle[place] != "0" }], edge, count] } }
+      key = ->(name, times = 1) { Array.new(times) { { type: :key_press, key: name } } }
+
+      still = seen.call
+      # The coarse picture and the fine one.
+      expect(still.map { |color, edge, _| [color, edge] }).to eq([%w[red 000000]] * 2)
+      expect(seen.call(key.call(:right, 9)).last.first).to eq("green")
+      expect(seen.call(key.call(:down, 12)).last.first).to eq("blue")
+      expect(seen.call([{ type: :mouse_press, x: 20, y: 30 }, { type: :mouse_move, x: 60, y: 30 }, { type: :mouse_release, x: 60, y: 30 }, { type: :mouse_move, x: 0, y: 0 }]).last.first).to eq("green")
+      expect(seen.call([{ type: :key_press, key: :semicolon, char: "+" }]).last.last).to be > still.last.last * 1.4
+      expect(seen.call([{ type: :scroll, dx: 0, dy: -20.0 }]).last.last).to be < still.last.last
+
+      falling = show.call("move.gltf", *Array.new(12, []), with: %w[--clip fall])
+      # It moves down through a picture that stands still.
+      expect(falling.map(&:last).each_cons(2)).to all(satisfy { |before, after| after >= before })
+      expect(falling.last.last).to be > falling.first.last
+    end
+
     it "names what is wrong" do
       File.binwrite("photo.png", "\x89PNG\r\n")
       {
@@ -1714,6 +1762,8 @@ RSpec.describe Riggle do
         ["convert", "tent.obj", "tent.stl", "--time", "1"] => "the model has no animation",
         ["convert", "move.gltf", "move.stl", "--clip", "run"] => "unknown clip: run; the model has fall",
         ["convert", "tent.obj", "tent.stl", "--scale", "0"] => "--scale must be greater than 0",
+        ["view", "tent.obj", "move.gltf"] => "view needs one file",
+        ["view", "tent.obj", "--clip", "fall"] => "the model has no animation",
         ["info", "photo.png"] => "photo.png is not an OBJ, glTF, STL, or PLY file",
         ["info", "none.obj"] => "no such file: none.obj"
       }.each do |arguments, message|

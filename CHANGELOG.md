@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Look at a model from all sides with `riggle view model.glb`, which opens a window that the mouse and the arrow keys control, and play an animation with `--clip`. With `--terminal`, the model appears in the terminal.
 - Build a model from your own points and faces with `Riggle.mesh`, for example to write a computed surface as an STL or GLB file.
 - Name the valid values for an unknown `normals:` in `Riggle.load`, which ignored it.
 - Write a PNG to the standard output with `riggle render MODEL -`, for example for `| termvas view -`, which shows it in the terminal.

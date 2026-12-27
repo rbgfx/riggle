@@ -74,6 +74,7 @@ riggle info robot.glb
 riggle convert robot.glb robot.stl --clip Wave --time 0.5 --scale 1000
 riggle convert scan.ply scan.glb
 riggle render robot.glb robot.png --turn 45 --tilt 30
+riggle view robot.glb --clip Wave
 ~~~
 
 `riggle info` prints the shapes, the size, the materials, and the animations.
@@ -88,6 +89,13 @@ but no window. `--turn` goes around the model and `--tilt` above it, in degrees.
 files are transparent. Models for 3D printers often need `--up z`.
 `riggle render robot.glb - | termvas view -` shows the picture in the terminal with
 [Termvas](https://github.com/rbgfx/termvas).
+
+`riggle view robot.glb` opens a window to look at the model from all sides. Drag the
+mouse or press the arrow keys to turn it, scroll or press `+` and `-` to zoom, and press
+`q` to quit. `--clip Wave` plays an animation. On macOS the window needs the
+[Metaco](https://github.com/rbgfx/metaco) gem. `--terminal` shows the model in the
+terminal instead, which also works over SSH and needs Termvas. A model with 10,000
+triangles takes about 0.2 seconds for each picture while it turns.
 
 Get every primitive of a model in world space. This works the same for every
 format:

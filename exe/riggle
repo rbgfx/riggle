@@ -15,6 +15,7 @@ USAGE = <<~TEXT
          riggle convert INPUT OUTPUT [--clip NAME] [--time SECONDS] [--scale N]
          riggle render INPUT IMAGE [--clip NAME] [--time SECONDS] [--size WxH]
                        [--turn DEGREES] [--tilt DEGREES] [--up y|z] [--background COLOR]
+         riggle view INPUT [--clip NAME] [--terminal] [the options of render]
 
   info shows what is in OBJ, glTF, STL, and PLY files.
   convert writes a GLB, OBJ, STL, or PLY file, which the name of OUTPUT selects. --clip and --time
@@ -23,6 +24,8 @@ USAGE = <<~TEXT
   image, a PNG goes to the standard output. --turn goes around
   the model, 30 degrees by default, and --tilt goes above it, 20 degrees by default. Models for 3D
   printers often lie on their back without --up z. Without --background, PNG files are transparent.
+  view shows the model in a window, or in the terminal with --terminal. Drag the mouse or use the
+  arrow keys to turn it, and scroll or press + and - to zoom. q quits. --clip plays an animation.
 TEXT
 WRITERS = { ".glb" => Riggle::GLB, ".obj" => Riggle::OBJ, ".stl" => Riggle::STL, ".ply" => Riggle::PLY }.freeze
 
@@ -60,12 +63,105 @@ def describe(path, scene)
 end
 
 # A clip without a name goes by its position, as info shows it.
-def pose(scene, name, time)
+def find_clip(scene, name)
   clip = name ? scene.animations.find.with_index(1) { |candidate, index| [candidate.name, index.to_s].include?(name) } : scene.animations.first
   raise ArgumentError, "the model has no animation" if scene.animations.empty?
   raise ArgumentError, "unknown clip: #{name}; the model has #{names(scene.animations)}" unless clip
 
-  scene.apply_pose!(clip.sample(time))
+  clip
+end
+
+def pose(scene, name, time)
+  scene.apply_pose!(find_clip(scene, name).sample(time))
+end
+
+def load_preview
+  require "riggle/preview"
+rescue LoadError
+  raise ArgumentError, "drawing a model needs the rbgl and tessel gems; install them with: gem install rbgl tessel"
+end
+
+# A scan is smooth, and the colors of glTF files are linear.
+def looks(input)
+  extension = File.extname(input).downcase
+  { normals: extension == ".ply" ? :smooth : :flat, linear_colors: %w[.glb .gltf].include?(extension) }
+end
+
+def open_window(input, width, height, terminal)
+  size = { width: width, height: height }
+  title = "riggle: #{File.basename(input)}"
+  return RBGL::GUI::Window.new(title: title, resolution: [width, height], **size) unless terminal
+
+  require "termvas/rbgl"
+  RBGL::GUI::Window.new(title: title, backend: Termvas::Backend.new(width, height, smooth: true, enlarge: true), **size)
+rescue LoadError
+  raise ArgumentError, terminal ? "--terminal needs the termvas gem; install it with: gem install termvas" : "this system needs another gem for windows; on macOS, install it with: gem install metaco"
+rescue RBGL::GUI::BackendUnavailable => error
+  raise ArgumentError, "cannot open a window, but --terminal shows the model in the terminal: #{error.message}"
+end
+
+def view(input, clip:, time:, terminal:, width: terminal ? 320 : 640, height: terminal ? 240 : 480, turn: 30, tilt: 20, background: "#1e293b", **options)
+  load_preview
+  scene = load(input, images: true, preview: [width, height].max)
+  pose(scene, clip, time) if time
+  playing = find_clip(scene, clip) if clip && !time
+  options = { **looks(input), background: background, **options }
+  primitives = scene.world_primitives
+  # An empty model fails before the window opens.
+  Riggle::Preview.render(primitives, width: 1, height: 1, **options)
+  # The camera stays where it is while the model moves.
+  poses = playing ? (0..8).map { |step| scene.apply_pose!(playing.sample(playing.duration * step / 8.0)).bounds } : [scene.bounds]
+  options[:bounds] = Riggle::Preview.around(poses)
+  window = open_window(input, width, height, terminal)
+  clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
+  started = clock.call
+  zoom = 1.0
+  # In a terminal, the mouse moves in pixels of the picture, which must keep its size.
+  coarse = terminal ? { width: width, height: height } : { width: (width / 2.0).ceil, height: (height / 2.0).ceil }
+  size = drawn_at = held = nil
+  loop do
+    events = window.poll_events_raw
+    # Some systems report only the name of a key.
+    keys = events.filter_map { |event| %w[+ = -].include?(event[:char]) ? event[:char] : event[:key] if event[:type] == :key_press }
+    break if window.should_close? || keys.intersect?(%i[q escape])
+
+    before = [turn, tilt, zoom, size]
+    turn -= 10 * (keys.count(:right) - keys.count(:left))
+    tilt += 10 * (keys.count(:down) - keys.count(:up))
+    zoom *= 1.25**(keys.count { |key| ["+", "=", :plus, :equal, :keypad_plus].include?(key) } - keys.count { |key| ["-", :minus, :keypad_minus].include?(key) })
+    # One step of a wheel is 1 in a terminal, and about 10 in a window.
+    zoom *= 1.1**(events.sum { |event| event[:type] == :scroll ? event[:dy] : 0 } / (terminal ? 1.0 : 10.0))
+    events.each do |event|
+      case event[:type]
+      when :mouse_press then held = event.values_at(:x, :y)
+      when :mouse_release then held = nil
+      when :mouse_move
+        next unless held
+
+        right, down = event.values_at(:x, :y).zip(held).map { |now, before_move| now - before_move }
+        turn -= right * 180.0 / width
+        tilt += down * 180.0 / width
+        held = event.values_at(:x, :y)
+      end
+    end
+    tilt = tilt.clamp(-90, 90)
+    zoom = zoom.clamp(0.1, 50)
+    size = window.backend.framebuffer_size
+    changed = before != [turn, tilt, zoom, size] || events.any? { |event| event[:type] == :resize }
+    # While something moves, a coarse picture takes less time. The fine one follows.
+    if playing || changed
+      primitives = scene.apply_pose!(playing.sample(clock.call - started, loop: true)).world_primitives if playing
+      window.present_framebuffer(Riggle::Preview.render(primitives, **coarse, turn: turn, tilt: tilt, zoom: zoom, smoothing: 1, **options))
+      drawn_at = clock.call
+    elsif drawn_at && clock.call - drawn_at > 0.2
+      window.present_framebuffer(Riggle::Preview.render(primitives, width: width, height: height, turn: turn, tilt: tilt, zoom: zoom, **options))
+      drawn_at = nil
+    else
+      window.wait_events(0.1)
+    end
+  end
+ensure
+  window&.close
 end
 
 def render(input, output, clip:, time:, **options)
@@ -74,15 +170,9 @@ def render(input, output, clip:, time:, **options)
 
   scene = load(input, images: true, preview: options.values_at(:width, :height).compact.max || 640)
   pose(scene, clip, time || 0.0) if clip || time
-  begin
-    require "riggle/preview"
-  rescue LoadError
-    raise ArgumentError, "drawing a model needs the rbgl and tessel gems; install them with: gem install rbgl tessel"
-  end
+  load_preview
   options[:background] ||= "#ffffff" unless extension == ".png"
-  scan = File.extname(input).downcase == ".ply"
-  linear = %w[.glb .gltf].include?(File.extname(input).downcase)
-  image = Riggle::Preview.render(scene.world_primitives, normals: scan ? :smooth : :flat, linear_colors: linear, **options)
+  image = Riggle::Preview.render(scene.world_primitives, **looks(input), **options)
   return $stdout.binmode.write(Tessel::PNG.encode(Tessel::Image.from_rgba(image.width, image.height, image.to_rgba_bytes))) if output == "-"
 
   image.write(output)
@@ -118,8 +208,9 @@ begin
       primitives = primitives.map { |primitive| primitive.dup.tap { |copy| copy.positions = copy.positions.map { |position| position * scale } } }
     end
     puts writer.write(output, primitives)
-  when "render"
+  when "render", "view"
     options = { clip: nil, time: nil }
+    options[:terminal] = false if command == "view"
     OptionParser.new do |opts|
       opts.on("--clip NAME") { |value| options[:clip] = value }
       opts.on("--time SECONDS", Float) { |value| options[:time] = value }
@@ -128,10 +219,17 @@ begin
       opts.on("--tilt DEGREES", Float) { |value| options[:tilt] = value }
       opts.on("--up AXIS", %i[y z]) { |value| options[:up] = value }
       opts.on("--background COLOR") { |value| options[:background] = value }
+      opts.on("--terminal") { options[:terminal] = true } if command == "view"
     end.parse!(ARGV)
-    raise ArgumentError, "render needs an input and an image file" unless ARGV.length == 2
+    if command == "view"
+      raise ArgumentError, "view needs one file" unless ARGV.length == 1
 
-    render(*ARGV, **options)
+      view(*ARGV, **options)
+    else
+      raise ArgumentError, "render needs an input and an image file" unless ARGV.length == 2
+
+      render(*ARGV, **options)
+    end
   else
     warn USAGE
     exit 2
