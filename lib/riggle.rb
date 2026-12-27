@@ -1011,12 +1011,12 @@ module Riggle
           current = Material.new(name: fields.join(" "), base_color_factor: [1, 1, 1, 1])
           result[current.name] = current
         end
-        next unless current
+        next unless current && fields.any?
 
         case keyword
-        when "Kd" then current.base_color_factor = fields.first(3).map(&:to_f) + [current.base_color_factor[3]]
-        when "Ke" then current.emissive = fields.first(3).map(&:to_f)
-        when "d" then current.base_color_factor[3] = fields.first.to_f
+        when "Kd" then current.base_color_factor = color(fields) + [current.base_color_factor[3]]
+        when "Ke" then current.emissive = color(fields)
+        when "d" then current.base_color_factor[3] = fields.last.to_f
         when "Tr" then current.base_color_factor[3] = 1.0 - fields.first.to_f
         when "Pm" then current.metallic = fields.first.to_f
         when "Pr" then current.roughness = fields.first.to_f
@@ -1027,6 +1027,13 @@ module Riggle
       end
       result
     end
+
+    # A single number is a gray.
+    def color(fields)
+      values = fields.first(3).map(&:to_f)
+      values.length == 3 ? values : [values.first] * 3
+    end
+    private_class_method :color
 
     def texture_name(fields)
       name = fields.dup
@@ -1179,6 +1186,8 @@ module Riggle
         rescue Tessel::UnsupportedError
           type = IMAGE_TYPES.find { |signature, _name| bytes.b.match?(signature) }&.last || "unknown format"
           skipped << "#{name} (#{type})"
+        rescue Tessel::DecodeError => error
+          raise error.class, "#{name}: #{error.message}"
         end
         ref
       end
@@ -1193,6 +1202,11 @@ module Riggle
         texture = ->(mapping, read = decode) { mapping && read.call(reference.call(textures, mapping["index"], "texture")) }
         strength = material.dig("extensions", "KHR_materials_emissive_strength", "emissiveStrength")
         emissive = material["emissiveFactor"] || [0, 0, 0]
+        factors = { "baseColorFactor" => [pbr["baseColorFactor"] || [1, 1, 1, 1], 4], "emissiveFactor" => [emissive, 3],
+                    "metallicFactor" => [[pbr.fetch("metallicFactor", 1.0)], 1], "roughnessFactor" => [[pbr.fetch("roughnessFactor", 1.0)], 1] }
+        factors.each do |name, (values, count)|
+          raise ArgumentError, "glTF #{name} must be #{count == 1 ? "a number" : "#{count} numbers"}" unless values.is_a?(Array) && values.length == count && values.all?(Numeric)
+        end
         Material.new(
           name: material["name"],
           base_color_factor: pbr["baseColorFactor"] || [1, 1, 1, 1],

@@ -676,6 +676,10 @@ RSpec.describe Riggle do
       expect(glass.base_color_texture.path).to eq(File.join(directory, "my glass.png"))
       expect(lamp.base_color_factor.last).to eq(0.75)
       expect(lamp.emissive).to eq([3.0, 2.0, 1.0])
+
+      File.write(File.join(directory, "second.mtl"), "newmtl lamp\nKd 0.5\nd -halo 0.75\nKe 2\nd\n")
+      lamp = Riggle.load(path).materials.last
+      expect([lamp.base_color_factor, lamp.emissive]).to eq([[0.5, 0.5, 0.5, 0.75], [2.0, 2.0, 2.0]])
     end
   end
 
@@ -1109,6 +1113,18 @@ RSpec.describe Riggle do
       expect([unknown.normal_scale, plain.normal_texture, plain.normal_scale]).to eq([1.0, nil, nil])
       expect(Riggle.load(path, preview: 64).materials.first.normal_texture).to be_nil
       expect(Riggle.load(path, load_images: false).materials.first.normal_texture.to_h).to eq(path: File.join(directory, "relief.png"), image: nil)
+    end
+  end
+
+  it "explains wrong values and damaged images of glTF materials" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "materials.gltf")
+      File.binwrite(File.join(directory, "image.png"), Tessel::PNG.encode(Tessel::Image.new(2, 2))[0, 40])
+      { { "pbrMetallicRoughness" => { "baseColorFactor" => [1, 1, 1] } } => /baseColorFactor must be 4 numbers/, { "emissiveFactor" => 1 } => /emissiveFactor must be 3 numbers/,
+        { "pbrMetallicRoughness" => { "roughnessFactor" => "1" } } => /roughnessFactor must be a number/, { "emissiveTexture" => { "index" => 0 } } => /\Aimage\.png: / }.each do |material, message|
+        File.write(path, JSON.generate("asset" => { "version" => "2.0" }, "images" => [{ "uri" => "image.png" }], "textures" => [{ "source" => 0 }], "materials" => [material]))
+        expect { Riggle.load(path) }.to raise_error(ArgumentError, message)
+      end
     end
   end
 

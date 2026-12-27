@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Read colors of MTL files with a single number, such as `Kd 0.5`, as gray, and `d -halo 0.8` as an opacity.
+- Explain wrong colors of glTF materials, and name damaged images.
 - Read and write the normal maps of glTF and OBJ materials as `normal_texture` and `normal_scale`. Converting a model lost them.
 - Draw large models in about 20% less time in `riggle render`, and convert them for RBGL with less memory.
 - Explain OBJ and glTF files with vertices that are not finite, as for STL and PLY files.
