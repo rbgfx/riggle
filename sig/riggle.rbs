@@ -1,4 +1,259 @@
 module Riggle
   VERSION: String
-  # See the writing guide of rbs: https://github.com/ruby/rbs#guides
+
+  type normals = :keep | :smooth | :force_smooth | :flat
+  # The parts of a node that an animation moves, by the index of the node.
+  type pose = Hash[Integer, Hash[Symbol, untyped]]
+  type point = [Numeric, Numeric, Numeric] | Array[Numeric] | _Point
+
+  interface _Point
+    def x: () -> Numeric
+    def y: () -> Numeric
+    def z: () -> Numeric
+  end
+
+  class Error < StandardError
+  end
+
+  class UnsupportedError < ArgumentError
+  end
+
+  def self.load: (path, ?normals: normals?, **untyped options) -> Scene
+  def self.mesh: (Enumerable[point] points, Enumerable[Array[Integer]] faces, ?normals: normals?, ?uvs: Array[Array[Numeric]]?, ?colors: Array[Array[Numeric]]?, ?material: Material?, ?name: String?) -> Scene
+
+  class Vec2 < Struct[untyped]
+    attr_accessor x: Numeric
+    attr_accessor y: Numeric
+    def self.new: (?x: Numeric?, ?y: Numeric?) -> Vec2
+    def to_a: () -> [Numeric, Numeric]
+  end
+
+  class Vec3 < Struct[untyped]
+    attr_accessor x: Numeric
+    attr_accessor y: Numeric
+    attr_accessor z: Numeric
+    def self.new: (?x: Numeric?, ?y: Numeric?, ?z: Numeric?) -> Vec3
+    def to_a: () -> [Numeric, Numeric, Numeric]
+    def +: (_Point other) -> Vec3
+    def -: (_Point other) -> Vec3
+    def *: (Numeric scalar) -> Vec3
+    def dot: (_Point other) -> Numeric
+    def cross: (_Point other) -> Vec3
+    def normalize: () -> Vec3
+  end
+
+  class Color < Struct[untyped]
+    attr_accessor r: Numeric
+    attr_accessor g: Numeric
+    attr_accessor b: Numeric
+    attr_accessor a: Numeric
+    def self.new: (?r: Numeric?, ?g: Numeric?, ?b: Numeric?, ?a: Numeric?) -> Color
+    def to_a: () -> [Numeric, Numeric, Numeric, Numeric]
+  end
+
+  class Quat < Struct[untyped]
+    attr_accessor x: Numeric
+    attr_accessor y: Numeric
+    attr_accessor z: Numeric
+    attr_accessor w: Numeric
+    def self.new: (?x: Numeric?, ?y: Numeric?, ?z: Numeric?, ?w: Numeric?) -> Quat
+    def self.slerp: (Quat first, Quat second, Numeric amount) -> Quat
+    def to_a: () -> [Numeric, Numeric, Numeric, Numeric]
+    def normalize: () -> Quat
+  end
+
+  # Row-major, unlike the matrices of Larb.
+  class Mat4
+    attr_reader values: Array[Float]
+    def self.identity: () -> Mat4
+    def self.trs: (_Point translation, Quat rotation, Vec3 scale) -> Mat4
+    def initialize: (?Array[Numeric]? values) -> void
+    def []: (Integer row, Integer column) -> Float
+    def *: (Mat4 other) -> Mat4
+    def transform: (_Point point) -> Vec3
+  end
+
+  class Bounds < Struct[untyped]
+    attr_accessor min: Vec3
+    attr_accessor max: Vec3
+    def center: () -> Vec3
+    def radius: () -> Float
+  end
+
+  class TextureRef < Struct[untyped]
+    attr_accessor path: String?
+    attr_accessor image: Tessel::Image?
+  end
+
+  class Material < Struct[untyped]
+    attr_accessor name: String?
+    attr_accessor base_color_factor: Array[Numeric]?
+    attr_accessor base_color_texture: TextureRef?
+    attr_accessor emissive: Array[Numeric]?
+    attr_accessor emissive_texture: TextureRef?
+    attr_accessor alpha_mode: String?
+    attr_accessor alpha_cutoff: Numeric?
+    attr_accessor metallic: Numeric?
+    attr_accessor roughness: Numeric?
+    attr_accessor metallic_roughness_texture: TextureRef?
+    attr_accessor double_sided: bool?
+    attr_accessor unlit: bool?
+    attr_accessor transmission: Numeric?
+    attr_accessor ior: Numeric?
+  end
+
+  class MorphTarget < Struct[untyped]
+    attr_accessor positions: Array[Vec3]?
+    attr_accessor normals: Array[Vec3]?
+  end
+
+  class Primitive < Struct[untyped]
+    attr_accessor positions: Array[Vec3]
+    attr_accessor normals: Array[Vec3]?
+    attr_accessor uvs: Array[Vec2]?
+    attr_accessor colors: Array[Color]?
+    attr_accessor indices: Array[Integer]
+    attr_accessor material: Material?
+    attr_accessor joints: Array[Array[Integer]]?
+    attr_accessor weights: Array[Array[Numeric]]?
+    attr_accessor targets: Array[MorphTarget]?
+    attr_accessor mode: :triangles | :lines | :points
+    def bounds: () -> Bounds?
+    def morph: (Array[Numeric]? weights) -> Primitive
+    # Returns the RBGL::Engine::VertexBuffer and IndexBuffer.
+    def to_rbgl: (?layout: untyped, ?warnings: bool) -> [untyped, untyped]
+  end
+
+  class Mesh < Struct[untyped]
+    attr_accessor name: String?
+    attr_accessor primitives: Array[Primitive]
+    attr_accessor weights: Array[Numeric]?
+  end
+
+  class Node < Struct[untyped]
+    attr_accessor name: String?
+    attr_accessor children: Array[Integer]
+    attr_accessor mesh: Mesh?
+    attr_accessor translation: untyped
+    attr_accessor rotation: untyped
+    attr_accessor scale: untyped
+    attr_accessor matrix: untyped
+    attr_accessor skin: Integer?
+    attr_accessor weights: Array[Numeric]?
+    attr_accessor camera: Camera?
+    attr_accessor light: Light?
+    attr_accessor hidden: bool?
+  end
+
+  class Camera < Struct[untyped]
+    attr_accessor name: String?
+    attr_accessor type: :perspective | :orthographic
+    attr_accessor fov: Numeric?
+    attr_accessor width: Numeric?
+    attr_accessor height: Numeric?
+    attr_accessor aspect: Numeric?
+    attr_accessor near: Numeric
+    attr_accessor far: Numeric?
+    attr_accessor matrix: Mat4
+    def position: () -> Vec3
+    def target: () -> Vec3
+    def up: () -> Vec3
+  end
+
+  class Light < Struct[untyped]
+    attr_accessor name: String?
+    attr_accessor type: :directional | :point | :spot
+    attr_accessor color: Array[Numeric]
+    attr_accessor intensity: Numeric
+    attr_accessor range: Numeric?
+    attr_accessor inner_angle: Numeric?
+    attr_accessor outer_angle: Numeric?
+    attr_accessor matrix: Mat4
+    def position: () -> Vec3
+    def direction: () -> Vec3
+  end
+
+  class SubScene < Struct[untyped]
+    attr_accessor name: String?
+    attr_accessor nodes: Array[Integer]
+  end
+
+  class Skin < Struct[untyped]
+    attr_accessor joints: Array[Integer]
+    attr_accessor inverse_bind_matrices: Array[Mat4]?
+    attr_accessor skeleton: Integer?
+  end
+
+  class Channel
+    attr_reader node_index: Integer
+    attr_reader path: Symbol
+    attr_reader times: Array[Numeric]
+    attr_reader values: Array[untyped]
+    attr_reader interpolation: String
+    def initialize: (node_index: Integer, path: String | Symbol, times: Array[Numeric], values: Array[untyped], ?interpolation: String) -> void
+    def sample: (Numeric time, ?loop: bool) -> untyped
+  end
+
+  class Animation
+    attr_reader name: String?
+    attr_reader channels: Array[Channel]
+    attr_reader duration: Float
+    def initialize: (name: String?, channels: Array[Channel]) -> void
+    def sample: (Numeric time, ?loop: bool) -> pose
+  end
+
+  module Skinning
+    def self.apply: (Primitive, Skin?, Scene, ?method: :lbs | :dqs) -> Array[Vec3]
+    def self.apply_normals: (Primitive, Skin?, Scene, ?method: :lbs | :dqs) -> Array[Vec3]?
+  end
+
+  class Scene
+    attr_reader meshes: Array[Mesh]
+    attr_reader nodes: Array[Node]
+    attr_reader materials: Array[Material]
+    attr_reader animations: Array[Animation]
+    attr_reader skins: Array[Skin]
+    attr_reader scenes: Array[SubScene]
+    attr_reader default_scene: SubScene?
+    def initialize: (?meshes: Array[Mesh], ?nodes: Array[Node], ?materials: Array[Material], ?animations: Array[Animation], ?skins: Array[Skin], ?scenes: Array[SubScene], ?default_scene: SubScene?) -> void
+
+    def each_mesh: (?SubScene? sub_scene) { (Mesh, Mat4, Node?) -> void } -> void
+                 | (?SubScene? sub_scene) -> Enumerator[[Mesh, Mat4, Node?], untyped]
+    def world_primitives: (?SubScene? sub_scene) -> Array[Primitive]
+    def cameras: (?SubScene? sub_scene) -> Array[Camera]
+    def lights: (?SubScene? sub_scene) -> Array[Light]
+    def bounds: (?SubScene? sub_scene) -> Bounds?
+    def world_matrix: (Node | Integer node) -> Mat4
+    def world_matrices: () -> Array[Mat4]
+
+    def apply_pose!: (pose) -> Scene
+    def blend_poses: (pose first, pose second, Numeric weight) -> pose
+    def reset_pose!: () -> Scene
+
+    def write_glb: (path) -> path
+    def write_obj: (path) -> path
+    def write_ply: (path) -> path
+    def write_stl: (path) -> path
+  end
+
+  module OBJ
+    def self.load: (path, ?normals: normals?, ?triangulate: bool, ?base_dir: path) -> Scene
+  end
+
+  module GLTF
+    def self.load: (path, ?normals: normals?, ?load_images: bool, ?preview: Integer?, ?base_dir: path) -> Scene
+  end
+
+  module STL
+    def self.load: (path, ?normals: normals?) -> Scene
+  end
+
+  module PLY
+    def self.load: (path, ?normals: normals?) -> Scene
+  end
+end
+
+module Tessel
+  class Image
+  end
 end
