@@ -1612,6 +1612,25 @@ RSpec.describe Riggle do
     expect(rotated.z).to be_within(1e-6).of(0.0)
   end
 
+  it "counts open edges and measures the volume of a solid" do
+    corners = [0, 1].product([0, 2], [0, 3])
+    faces = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]]
+    box = Riggle.mesh(corners, faces, normals: :flat)
+    expect([box.open_edges, box.volume.abs]).to eq([0, 6.0])
+    expect(Riggle.mesh(corners, faces.drop(1)).open_edges).to eq(4)
+    expect(Riggle.mesh(corners, [faces[0].reverse, *faces.drop(1)]).open_edges).to eq(8)
+
+    # The rows of points at the poles, and the first and the last column, meet only almost.
+    points = (0..12).to_a.product((0..12).to_a).map do |row, column|
+      tilt, turn = Math::PI * row / 12, Math::PI * column / 6
+      [Math.sin(tilt) * Math.cos(turn), Math.cos(tilt), Math.sin(tilt) * Math.sin(turn)]
+    end
+    ball = Riggle.mesh(points, 12.times.to_a.product(12.times.to_a).map { |row, column| corner = row * 13 + column; [corner, corner + 1, corner + 14, corner + 13] })
+    expect(ball.open_edges).to eq(0)
+    expect(ball.volume.abs).to be_between(3.5, 4.19)
+    expect([Riggle::Scene.new.open_edges, Riggle::Scene.new.volume]).to eq([0, 0.0])
+  end
+
   it "converts primitives to RBGL buffers and fills missing attributes" do
     require "riggle/rbgl"
     primitive = Riggle::Primitive.new(
@@ -1657,6 +1676,25 @@ RSpec.describe Riggle do
       expect(status).to be_success
       expect(output).to include("tent.obj\n  shapes      2 triangles, 4 vertices\n  size        1 x 2 x 3\n  center      0.5, 1, 1.5\n")
       expect(output).to include("move.gltf\n", "  animation   fall, 4 seconds\n")
+    end
+
+    it "tells whether a model is a solid" do
+      File.write("solid.obj", "v 0 0 0\nv 1 0 0\nv 0 2 0\nv 0 0 3\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n")
+      File.write("open.obj", File.read("solid.obj").sub("f 2 3 4\n", ""))
+
+      expect(riggle("info", "solid.obj").first).to include("  volume      1\n")
+      expect(riggle("info", "open.obj").first).to include("  surface     open, with 3 edges that no other triangle continues\n")
+    end
+
+    it "turns a model for 3D printers and back" do
+      riggle("convert", "tent.obj", "up.stl", "--up", "z")
+      riggle("convert", "up.stl", "back.stl", "--up", "y")
+      before, up, back = %w[tent.obj up.stl back.stl].map { |path| Riggle.load(path) }
+      sizes = [before, up, back].map { |scene| (scene.bounds.max - scene.bounds.min).to_a.map { |side| side.round(4) } }
+
+      expect(sizes).to eq([sizes[0], sizes[0].values_at(0, 2, 1), sizes[0]])
+      expect(up.bounds.max.z).to be_within(1e-5).of(before.bounds.max.y)
+      expect([up, back].map { |scene| scene.volume.round(4) }.uniq).to eq([before.volume.round(4)])
     end
 
     it "converts a model, in a pose and a unit" do

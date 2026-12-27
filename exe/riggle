@@ -12,7 +12,7 @@ trap("INT") { exit 130 }
 
 USAGE = <<~TEXT
   usage: riggle info FILE...
-         riggle convert INPUT OUTPUT [--clip NAME] [--time SECONDS] [--scale N]
+         riggle convert INPUT OUTPUT [--clip NAME] [--time SECONDS] [--scale N] [--up y|z]
          riggle render INPUT IMAGE [--clip NAME] [--time SECONDS] [--size WxH]
                        [--turn DEGREES] [--tilt DEGREES] [--up y|z] [--background COLOR]
          riggle view INPUT [--clip NAME] [--terminal] [the options of render]
@@ -20,6 +20,8 @@ USAGE = <<~TEXT
   info shows what is in OBJ, glTF, STL, and PLY files.
   convert writes a GLB, OBJ, STL, or PLY file, which the name of OUTPUT selects. --clip and --time
   pose an animated model, and --scale 1000 turns meters into the millimeters of most 3D printers.
+  --up z turns a model whose y axis points up, as in glTF files, for 3D printers, where the z axis
+  does. --up y turns it back.
   render draws a picture of 640x480 pixels, a PNG or JPEG file. With - as the name of the
   image, a PNG goes to the standard output. --turn goes around
   the model, 30 degrees by default, and --tilt goes above it, 20 degrees by default. Models for 3D
@@ -54,6 +56,10 @@ def describe(path, scene)
   if (bounds = scene.bounds)
     puts "  size        #{(bounds.max - bounds.min).to_a.map { |value| number(value) }.join(" x ")}"
     puts "  center      #{bounds.center.to_a.map { |value| number(value) }.join(", ")}"
+  end
+  if shapes.any? { |shape| shape.end_with?("triangles") }
+    open_edges = scene.open_edges
+    puts open_edges.zero? ? "  volume      #{number(scene.volume.abs)}" : "  surface     open, with #{open_edges} #{open_edges == 1 ? "edge" : "edges"} that no other triangle continues"
   end
   puts "  materials   #{names(scene.materials)}" if scene.materials.any?
   puts "  skeletons   #{scene.skins.length}" if scene.skins.any?
@@ -191,11 +197,12 @@ begin
 
     ARGV.each { |path| describe(path, load(path)) }
   when "convert"
-    clip = time = scale = nil
+    clip = time = scale = up = nil
     OptionParser.new do |opts|
       opts.on("--clip NAME") { |value| clip = value }
       opts.on("--time SECONDS", Float) { |value| time = value }
       opts.on("--scale N", Float) { |value| scale = value }
+      opts.on("--up AXIS", %i[y z]) { |value| up = value }
     end.parse!(ARGV)
     raise ArgumentError, "convert needs an input and an output file" unless ARGV.length == 2
     raise ArgumentError, "--scale must be greater than 0" if scale && !scale.positive?
@@ -207,6 +214,15 @@ begin
     primitives = scene.world_primitives
     if scale
       primitives = primitives.map { |primitive| primitive.dup.tap { |copy| copy.positions = copy.positions.map { |position| position * scale } } }
+    end
+    if up
+      turned = ->(vector) { up == :z ? Riggle::Vec3.new(x: vector.x, y: -vector.z, z: vector.y) : Riggle::Vec3.new(x: vector.x, y: vector.z, z: -vector.y) }
+      primitives = primitives.map do |primitive|
+        primitive.dup.tap do |copy|
+          copy.positions = copy.positions.map(&turned)
+          copy.normals = copy.normals&.map(&turned)
+        end
+      end
     end
     puts writer.write(output, primitives)
   when "render", "view"

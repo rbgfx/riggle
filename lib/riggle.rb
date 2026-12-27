@@ -637,6 +637,37 @@ module Riggle
       end
     end
 
+    # Counts the edges of triangles without a neighbor on the other side, in the current pose. A solid for a 3D printer
+    # has none. Points closer together than a millionth of the model count as one, because calculated points rarely
+    # meet exactly, and neighbors must face the same side.
+    def open_edges(sub_scene = default_scene)
+      steps = 1e6 / [bounds(sub_scene)&.radius.to_f, Float::MIN * 1e6].max
+      points = {}
+      edges = Hash.new(0)
+      each_triangle(sub_scene) do |triangle|
+        a, b, c = triangle.map { |point| points[[(point.x * steps).round, (point.y * steps).round, (point.z * steps).round]] ||= points.length }
+        [[a, b], [b, c], [c, a]].each { |from, to| edges[from < to ? [from, to] : [to, from]] += from <=> to }
+      end
+      edges.each_value.sum(&:abs)
+    end
+
+    # The space inside of a closed model in the current pose, in the unit of the file to the third power.
+    def volume(sub_scene = default_scene)
+      volume = 0.0
+      each_triangle(sub_scene) { |a, b, c| volume += a.dot(b.cross(c)) }
+      volume / 6
+    end
+
+    def each_triangle(sub_scene)
+      world_primitives(sub_scene).each do |primitive|
+        next unless primitive.mode == :triangles
+
+        corners = primitive.indices ? primitive.indices.map { |index| primitive.positions[index] } : primitive.positions
+        corners.each_slice(3) { |triangle| yield triangle if triangle.length == 3 }
+      end
+    end
+    private :each_triangle
+
     # Writes the triangles in world space, in the current pose, as a binary STL file.
     def write_stl(path) = STL.write(path, world_primitives)
 

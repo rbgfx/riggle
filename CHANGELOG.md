@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Turn a glTF model upright for 3D printers with `riggle convert robot.glb robot.stl --up z`. Models lay on their back there.
+- Show in `riggle info` whether a model is a solid without holes, and its volume. `Scene#open_edges` and `Scene#volume` return the numbers.
 - Look at a model from all sides with `riggle view model.glb`, which opens a window that the mouse and the arrow keys control, and play an animation with `--clip`. With `--terminal`, the model appears in the terminal.
 - Build a model from your own points and faces with `Riggle.mesh`, for example to write a computed surface as an STL or GLB file.
 - Name the valid values for an unknown `normals:` in `Riggle.load`, which ignored it.
