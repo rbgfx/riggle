@@ -197,7 +197,7 @@ begin
   command = ARGV.shift
   case command
   when "help", "-h", "--help" then puts USAGE
-  when "--version" then puts Riggle::VERSION
+  when "--version", "-v" then puts Riggle::VERSION
   when "info"
     OptionParser.new.parse!(ARGV)
     raise ArgumentError, "info needs a file" if ARGV.empty?

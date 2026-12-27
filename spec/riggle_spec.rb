@@ -1697,6 +1697,10 @@ RSpec.describe Riggle do
 
     around { |example| Dir.mktmpdir { |directory| Dir.chdir(directory) { example.run } } }
 
+    it "prints its version" do
+      expect(riggle("-v").first).to eq("#{Riggle::VERSION}\n")
+    end
+
     before do
       File.write("tent.obj", "v 0 0 0\nv 1 0 0\nv 0 2 0\nv 0 0 3\nf 1 2 3\nf 1 2 4\n")
       data = [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 4, 0, 8, 0, 0, 0, 0].pack("e*")
