@@ -65,6 +65,12 @@ RSpec.describe "Scenes" do
     expect { scene.world_matrix(Riggle::Node.new(name: "other")) }.to raise_error(ArgumentError, "node is not part of the scene")
   end
 
+  it "turns a node by all numbers of its pose" do
+    scene = Riggle::Scene.new(nodes: [Riggle::Node.new])
+    scene.apply_pose!(0 => { rotation: [2, 4, 5, 6] })
+    expect(scene.nodes.first.rotation.to_a).to match([2, 4, 5, 6].map { |value| be_within(1e-12).of(value / 9.0) })
+  end
+
   it "sets a pose, and goes back to the first one" do
     node = Riggle::Node.new(translation: vec(1, 2, 3), weights: [0.5])
     scene = Riggle::Scene.new(nodes: [Riggle::Node.new, node])
@@ -149,6 +155,8 @@ RSpec.describe "Scenes" do
     # The same two triangles, whose shared edge is a little apart. The model is as large as two in each direction.
     apart = ->(gap) { Riggle.mesh([[-1, -1, 0], [1, -1, 0], [1, 1, 0], [1 + gap, 1, 0], [-1, 1, 0], [-1 - gap, -1, 0]], [[0, 1, 2], [3, 4, 5]]).open_edges }
     expect([0, 1e-9, 1e-4].map(&apart)).to eq([4, 4, 6])
+    sized = ->(size, gap) { Riggle.mesh([[-1, -1, 0], [1, -1, 0], [1, 1, 0], [1 + gap, 1, 0], [-1, 1, 0], [-1 - gap, -1, 0]].map { |point| point.map { |value| value * size } }, [[0, 1, 2], [3, 4, 5]]).open_edges }
+    expect([1e-3, 1e3].product([1e-9, 1e-4]).map { |pair| sized.call(*pair) }).to eq([4, 6, 4, 6])
     # The size of a model does not matter, down to the smallest numbers.
     [1e-300, 1e-6, 1e6].each { |size| expect([box(size, size, size), box(size, size * 2, size)].map(&:open_edges)).to eq([0, 0]) }
     expect(Riggle.mesh([[0, 0, 0]] * 3, [[0, 1, 2]]).open_edges).to eq(0)

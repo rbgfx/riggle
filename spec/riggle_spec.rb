@@ -1289,6 +1289,8 @@ RSpec.describe Riggle do
       expect { load.call("EXT_meshopt_compression", byteLength: 20) }.to raise_error(ArgumentError, /meshopt/)
       expect { load.call("EXT_meshopt_compression", mode: "OTHER") }.to raise_error(ArgumentError, /meshopt mode/)
       expect { load.call("EXT_meshopt_compression", count: 3) }.to raise_error(ArgumentError)
+      # Four bytes for each index make more than the size of the view.
+      expect { load.call("EXT_meshopt_compression", byteStride: 4) }.to raise_error(ArgumentError, "invalid glTF buffer view")
       expect { load.call("EXT_other") }.to raise_error(Riggle::UnsupportedError, /EXT_other/)
     end
   end

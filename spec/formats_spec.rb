@@ -31,6 +31,22 @@ RSpec.describe "Model files" do
       expect(shapes("a.obj", text, triangulate: false, normals: :force_smooth).first.normals.map(&:to_a)).to eq([[0, 0, 1]] * 5)
     end
 
+    it "adds up all triangles of a face with many corners" do
+      points = [[0, 0, 0], [2, 0, 1], [3, 1, -1], [1, 2, 2], [0, 1, 0.5], [-1, 0.5, -2]]
+      # The normal of a bent face, by the formula of Newell.
+      sums = [1, 2, 0].map { |axis| other = (axis + 1) % 3; points.zip(points.rotate).sum { |one, two| (one[axis] - two[axis]) * (one[other] + two[other]) } }
+      length = Math.sqrt(sums.sum { |value| value * value })
+      wanted = sums.map { |value| be_within(1e-9).of(value / length) }
+      text = "#{points.map { |point| "v #{point.join(" ")}\n" }.join}f 1 2 3 4 5 6\n"
+      %i[flat smooth].each { |option| expect(shapes("a.obj", text, triangulate: false, normals: option).first.normals.map(&:to_a)).to all(match(wanted)) }
+    end
+
+    it "reads colors behind the points" do
+      colors = ->(line) { shapes("a.obj", "#{line}\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").first.colors }
+      expect(colors.call("v 0 0 0 0.25 0.5 0.75").map { |color| color&.to_a }).to eq([[0.25, 0.5, 0.75, 1], nil, nil])
+      expect(["v 0 0 0 1", "v 0 0 0 1 1"].map(&colors)).to eq([nil, nil])
+    end
+
     it "reads each part of a corner by itself" do
       text = "#{triangle}vt 0.25 0.5\nvt 1 0 9\nvn 0 0 1\nvn 1 0 0\n"
       full = shapes("a.obj", "#{text}f 1/1/1 2/2/2 -1/-1/-1\nf 3/-2/-2 1/1/1 3\n").first
@@ -74,6 +90,22 @@ RSpec.describe "Model files" do
       expect(first.to_h.values_at(:base_color_texture, :emissive_texture, :normal_texture).map(&:path)).to eq(["r red.png", "glow.png", "rough map.png"].map { |name| File.expand_path("looks/#{name}") })
       expect([second.name, second.base_color_factor]).to eq(["b c", [1, 1, 1, 1]])
       expect(load("a.obj", text).materials).to eq([])
+
+      # A name with a space is one file when there is one, and else the names of two.
+      { "one.mtl" => "one", "two.mtl" => "two", "one two.mtl" => "both" }.each { |name, material| File.write(name, "newmtl #{material}\n") }
+      expect(load("a.obj", "mtllib one two.mtl\n").materials.map(&:name)).to eq(["both"])
+      expect(load("a.obj", "mtllib two.mtl one.mtl\n").materials.map(&:name)).to eq(%w[two one])
+    end
+
+    it "reads the numbers and the textures of its materials" do
+      { "Tr 0.25" => [1, 1, 1, 0.75], "d 0.25\nKd 0.5 0.6 0.7" => [0.5, 0.6, 0.7, 0.25], "Kd 0.5 0.6 0.7 0.8" => [0.5, 0.6, 0.7, 1], "#d 0.5\n\n# Kd 0 0 0" => [1, 1, 1, 1] }.each do |lines, color|
+        File.write("a.mtl", "newmtl a\n#{lines}\n")
+        expect(load("a.obj", "mtllib a.mtl\n").materials.first.base_color_factor).to eq(color), lines
+      end
+      { "-wood" => "-wood", "-clamp wood.png" => "wood.png", "-clamp on wood.png" => "wood.png", "-s 1" => "1", "-s 1 1 1 wood.png" => "wood.png", "-s 1 -clamp off 2" => "2" }.each do |line, name|
+        File.write("a.mtl", "newmtl a\nmap_Kd #{line}\n")
+        expect(load("a.obj", "mtllib a.mtl\n").materials.first.base_color_texture.path).to eq(File.expand_path(name)), line
+      end
     end
   end
 

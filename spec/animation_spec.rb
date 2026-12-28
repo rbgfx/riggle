@@ -180,6 +180,49 @@ RSpec.describe "Moving models" do
     end
   end
 
+  it "blends turns around different axes with dual quaternions" do
+    random = Random.new(4)
+    times = ->(a, b) { [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]] }
+    skin = Riggle::Skin.new(joints: [0, 1, 2])
+    40.times do
+      axes = Array.new(3) { Array.new(3) { random.rand(-1.0..1.0) } }
+      angles = Array.new(3) { random.rand(-Math::PI..Math::PI) }
+      shifts = Array.new(3) { Array.new(3) { random.rand(-5.0..5.0) } }
+      weights = [0.2, 0.3, 0.5].shuffle(random: random)
+      real = [0.0] * 4
+      dual = [0.0] * 4
+      first = nil
+      axes.zip(angles, shifts, weights) do |axis, angle, shift, weight|
+        # The matrix of a node gives this quaternion back with either sign.
+        turn = quat(axis, angle).to_a
+        first ||= turn
+        weight = -weight if first.zip(turn).sum { |a, b| a * b }.negative?
+        real = real.zip(turn).map { |sum, value| sum + value * weight }
+        dual = dual.zip(times.call([*shift, 0.0], turn)).map { |sum, value| sum + value * weight / 2 }
+      end
+      size = real.sum { |value| value * value }
+      back = real.first(3).map(&:-@) + [real[3]]
+      place = ->(point, move) { times.call(times.call(real, [*point, 0.0]), back).first(3).zip(times.call(dual, back)).map { |value, shift| (value + move * 2 * shift) / size } }
+      primitive = Riggle::Primitive.new(positions: [vec(1, -2, 3)], normals: [vec(0.6, 0, 0.8)], joints: [[0, 1, 2]], weights: [weights])
+      scene = Riggle::Scene.new(nodes: axes.zip(angles, shifts).map { |axis, angle, shift| Riggle::Node.new(rotation: quat(axis, angle), translation: vec(*shift)) })
+      expect(Riggle::Skinning.apply(primitive, skin, scene, method: :dqs).first.to_a).to close(place.call([1, -2, 3], 1))
+      expect(Riggle::Skinning.apply_normals(primitive, skin, scene, method: :dqs).first.to_a).to close(place.call([0.6, 0, 0.8], 0))
+    end
+  end
+
+  it "finds half turns around every axis" do
+    # Two numbers of these quaternions are close to zero, so they cannot be divided by.
+    small = [0, 1e-7, -1e-7, 1e-3]
+    primitive = Riggle::Primitive.new(positions: [vec(1, 2, 3)], normals: [vec(0.6, 0, 0.8)], joints: [[0]], weights: [[1.0]])
+    [0, 1, 2].product(small, small, [0, 1e-7]) do |main, one, other, rest|
+      axis = [1.0, one, other].rotate(-main)
+      scene = Riggle::Scene.new(nodes: [Riggle::Node.new(rotation: quat(axis, Math::PI - rest), translation: vec(4, 5, 6))])
+      moved = turn([1, 2, 3], axis, Math::PI - rest).zip([4, 5, 6]).map(&:sum)
+      expect(Riggle::Skinning.apply(primitive, Riggle::Skin.new(joints: [0]), scene, method: :dqs).first.to_a).to close(moved)
+      expect(Riggle::Skinning.apply_normals(primitive, Riggle::Skin.new(joints: [0]), scene, method: :dqs).first.to_a).to close(turn([0.6, 0, 0.8], axis, Math::PI - rest))
+    end
+  end
+
   it "blends moves in a straight line with matrices" do
     shift, stretch = Riggle::Mat4.trs(vec(4, 0, 0), quat([0, 0, 1], 0), vec(1, 1, 1)), Riggle::Mat4.trs(vec(0, 0, 0), quat([0, 0, 1], Math::PI / 2), vec(2, 4, 8))
     primitive = Riggle::Primitive.new(positions: [vec(1, 2, 3)] * 3, normals: [vec(0, 0.6, 0.8)] * 3, joints: [[0, 1]] * 3, weights: [[0.25, 0.75], [1, 3], [0, 0]])
@@ -258,5 +301,11 @@ RSpec.describe "Moving models" do
     expect { Riggle::Skinning.apply_normals(primitive, skin, scene) }.to raise_error(ArgumentError, "skin weights do not match joints")
     primitive.joints = [[1.5]]
     expect { Riggle::Skinning.apply(primitive, skin, scene) }.to raise_error(ArgumentError, "invalid skin joint index: 1.5")
+    primitive.joints = [[0]]
+    [-1, 1].each { |index| expect { Riggle::Skinning.apply(primitive, Riggle::Skin.new(joints: [index]), scene) }.to raise_error(ArgumentError, "invalid node index: #{index}") }
+    # Joints without a weight count nothing, as long as there are no normals.
+    pair = Riggle::Primitive.new(positions: [vec(1, 2, 3)], joints: [[0, 1]], weights: [[1.0]])
+    both = scene_of([Riggle::Mat4.identity, Riggle::Mat4.trs(vec(9, 9, 9), quat([0, 0, 1], 0), vec(1, 1, 1))])
+    expect(Riggle::Skinning.apply(pair, Riggle::Skin.new(joints: [0, 1]), both).first.to_a).to eq([1, 2, 3])
   end
 end

@@ -76,22 +76,43 @@ RSpec.describe "glTF files" do
     store("VEC3", 5126, corners + corners)
     { { byteOffset: 36, count: 3 } => nil, { byteOffset: 37, count: 3 } => "glTF accessor exceeds buffer view", { count: 7 } => "glTF accessor exceeds buffer view",
       { count: -1 } => "invalid glTF accessor count", { count: 1.5 } => "invalid glTF accessor count", { count: nil } => "invalid glTF accessor count",
-      { byteOffset: 0.5 } => "invalid glTF accessor byte offset", { byteOffset: 72, count: 0 } => nil }.each do |change, message|
+      { byteOffset: 0.5 } => "invalid glTF accessor byte offset", { byteOffset: 72, count: 0 } => nil, { byteOffset: 73, count: 0 } => "glTF accessor exceeds buffer view", { byteOffset: -1 } => "invalid glTF accessor byte offset" }.each do |change, message|
       accessors[0] = { bufferView: 0, componentType: 5126, count: 3, type: "VEC3", **change }
       message ? expect { primitive({ attributes: { POSITION: 0 } }) }.to(raise_error(ArgumentError, message)) : expect(primitive({ attributes: { POSITION: 0 } }).positions.length).to(eq(change[:count]))
     end
     accessors[0] = { bufferView: 0, componentType: 5126, count: 3, type: "VEC3" }
     { { byteOffset: 36, byteLength: 36 } => nil, { byteOffset: 37, byteLength: 36 } => /buffer view/, { byteLength: -1 } => /buffer view/, { byteOffset: 0.5, byteLength: 36 } => /buffer view/,
-      { byteLength: 36.5 } => /buffer view/, { buffer: 1, byteLength: 36 } => /buffer view/, { buffer: -1, byteLength: 36 } => /buffer view/, { byteLength: 35 } => /exceeds/ }.each do |view, message|
+      { byteLength: 36.5 } => /buffer view/, { byteOffset: -1, byteLength: 37 } => /invalid glTF buffer view/, { byteLength: -1 } => /invalid glTF buffer view/, { buffer: 1, byteLength: 36 } => /buffer view/, { buffer: -1, byteLength: 36 } => /buffer view/, { byteLength: 35 } => /exceeds/ }.each do |view, message|
       views[0] = view
       message ? expect { primitive({ attributes: { POSITION: 0 } }) }.to(raise_error(ArgumentError, message)) : expect(primitive({ attributes: { POSITION: 0 } }).positions.map(&:to_a)).to(eq(corners))
     end
+  end
+
+  it "knows the size of every type of number" do
+    { 5120 => 1, 5121 => 1, 5122 => 2, 5123 => 2, 5125 => 4, 5126 => 4 }.each do |component, size|
+      index = store("SCALAR", component, [1, 2, 3])
+      data << "\1" * 64
+      accessors[index][:componentType] = component
+      read = -> { primitive({ attributes: { POSITION: positions, _EXTRA: index }, indices: index }) }
+      # The view is one byte too short for the last number.
+      views[accessors[index][:bufferView]][:byteLength] = 3 * size - 1
+      expect { read.call }.to raise_error(ArgumentError, "glTF accessor exceeds buffer view")
+    end
+  end
+
+  it "steps through single numbers" do
+    data << [0, 9, 1, 9, 2, 9].pack("C*")
+    views << { byteOffset: 0, byteLength: 6, byteStride: 2 }
+    accessors << { bufferView: 0, componentType: 5121, count: 3, type: "SCALAR" }
+    expect(primitive({ attributes: { POSITION: positions }, indices: 0 }).indices).to eq([0, 1, 2])
   end
 
   it "fills accessors without a buffer view with zeros, up to a limit" do
     accessors << { componentType: 5126, count: 2, type: "VEC3" } << { componentType: 5121, count: 3, type: "SCALAR" }
     shape = primitive({ attributes: { POSITION: 0 }, indices: 1 })
     expect([shape.positions.map(&:to_a), shape.indices]).to eq([[[0, 0, 0]] * 2, [0, 0, 0]])
+    accessors << { componentType: 5121, count: 0, type: "SCALAR" }
+    expect(primitive({ attributes: { POSITION: 0 }, indices: 2 }).indices).to eq([])
     { nil => "glTF accessor count is missing", -1 => "invalid glTF accessor count", 2.5 => "invalid glTF accessor count", 10_000_001 => "invalid glTF accessor count" }.each do |count, message|
       accessors[1][:count] = count
       expect { primitive({ attributes: { POSITION: 0 }, indices: 1 }) }.to raise_error(ArgumentError, message)
@@ -107,7 +128,12 @@ RSpec.describe "glTF files" do
       accessors[base][:sparse] = { count: 2, indices: { bufferView: places, byteOffset: size, componentType: component }, values: { bufferView: values, byteOffset: 6 } }
       expect(primitive({ attributes: { POSITION: base } }).positions.map(&:to_a)).to eq([[0, 1, 0], [4, 5, 6].map { |value| value / 32_767.0 }, [1, 0, -1]])
 
-      { { count: 4 } => "sparse accessor count exceeds accessor count", { indices: { bufferView: places, componentType: component } } => "sparse accessor index is out of range",
+      every = { count: 3, indices: { bufferView: view("SCALAR", component, [2, 0, 1]), componentType: component }, values: { bufferView: values } }
+      accessors << accessors[base].merge(sparse: every)
+      expect(primitive({ attributes: { POSITION: accessors.length - 1 } }).positions.map { |point| point.to_a.map(&:round) }).to eq([[1, 0, -1], [0, 1, 0], [0, 0, 0]])
+      beyond = { count: 1, indices: { bufferView: view("SCALAR", component, [3]), componentType: component }, values: { bufferView: values } }
+
+      { beyond => "sparse accessor index is out of range", { count: 4 } => "sparse accessor count exceeds accessor count", { indices: { bufferView: places, componentType: component } } => "sparse accessor index is out of range",
         { indices: { bufferView: places, componentType: 5122 } } => "invalid sparse index component type" }.each do |change, message|
         broken = accessors[base].merge(sparse: accessors[base][:sparse].merge(change))
         accessors << broken
@@ -204,9 +230,12 @@ RSpec.describe "glTF files" do
     expect(empty.channels.first.values).to eq([])
     broken = ->(**sampler) { load({ nodes: [{}], animations: [{ samplers: [{ input: times, output: turns }.merge(sampler).compact], channels: [{ sampler: 0, target: { node: 0, path: "rotation" } }] }] }) }
     { { interpolation: "CUBICSPLINE" } => "glTF animation output count does not match its input", { output: weights } => "glTF animation output count does not match its input",
+      { output: none } => "glTF animation output count does not match its input",
       { input: nil } => "invalid glTF: input is missing", { output: nil } => "invalid glTF: output is missing" }.each do |sampler, message|
       expect { broken.call(**sampler) }.to raise_error(ArgumentError, message)
     end
+    few = { samplers: [{ input: times, output: store("SCALAR", 5126, [1]) }], channels: [{ sampler: 0, target: { node: 0, path: "weights" } }] }
+    expect { load({ nodes: [{}], animations: [few] }) }.to raise_error(ArgumentError, "glTF animation output count does not match its input")
   end
 
   it "chooses the scene that a file names" do
@@ -264,8 +293,14 @@ RSpec.describe "glTF files" do
     json[:materials] = Array.new(3) { |index| { normalTexture: { index: index } } }
     waiting = load(json).materials.map(&:normal_texture)
     expect(waiting.map(&:encoded)).to eq(bytes)
+    expect(waiting.map { |texture| texture[:image].inspect[/ .+/] }).to eq([" image 0>", " green%20one.png>", " image 2>"])
     waiting.each(&:image)
     expect(waiting.map(&:encoded)).to eq([nil] * 3)
+
+    # A view starts at the first byte when it does not say where.
+    data.replace(bytes[0])
+    views.replace([{ byteLength: bytes[0].bytesize }])
+    expect(load({ **json, materials: [{ emissiveTexture: { index: 0 } }] }).materials.first.emissive_texture.image[0, 0]).to eq([255, 0, 0, 255])
 
     expect { load({ images: [{ uri: "data:image/png,abc" }] }) }.to raise_error(Riggle::UnsupportedError, "unsupported glTF image URI")
     expect { load({ images: [{}] }) }.to raise_error(ArgumentError, "invalid glTF: bufferView is missing")
@@ -307,6 +342,21 @@ RSpec.describe "glTF files" do
     expect(buffer.call(uri: "data:;base64,AAAAAAAA", byteLength: 4).meshes).to eq([])
   end
 
+  it "gives a spot light the angles that a file leaves open" do
+    lights = [{ type: "spot" }, { type: "spot", spot: { innerConeAngle: 0.25, outerConeAngle: 0.5 } }, { type: "point" }].map { |light| { extensions: { KHR_lights_punctual: { light: light } } } }
+    json = { extensions: { KHR_lights_punctual: { lights: lights.map { |node| node[:extensions][:KHR_lights_punctual][:light] } } }, nodes: Array.new(3) { |index| { extensions: { KHR_lights_punctual: { light: index } } } } }
+    expect(load(json).lights.map { |light| [light.inner_angle, light.outer_angle] }).to eq([[0.0, Math::PI / 4], [0.25, 0.5], [nil, nil]])
+  end
+
+  it "moves, turns, or scales a texture by the parts that a file has" do
+    places = store("VEC2", 5126, [[0.25, 0.5], [1, 0], [0, 1]])
+    uvs = lambda do |transform|
+      json = { materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0, extensions: { KHR_texture_transform: transform } } } }], images: [{ uri: uri.call(pixel.call("#ffffff")) }], textures: [{ source: 0 }] }
+      load({ **json, meshes: [{ primitives: [{ attributes: { POSITION: positions, TEXCOORD_0: places }, material: 0 }] }] }).meshes.first.primitives.first.uvs.first.to_a.map { |value| value.round(9) }
+    end
+    expect([{}, { offset: [1, 2] }, { scale: [2, 4] }, { rotation: Math::PI / 2 }].map(&uvs)).to eq([[0.25, 0.5], [1.25, 2.5], [0.5, 2], [0.5, -0.25]])
+  end
+
   it "finds the first values that are missing or wrong" do
     { { bufferViews: [{}] } => "invalid glTF: buffer is missing", { cameras: [{ type: "perspective" }] } => "invalid glTF: perspective is missing",
       { cameras: [{ type: "fisheye" }] } => 'invalid glTF camera type: "fisheye"', { nodes: 5 } => /\Ainvalid glTF: a value has the wrong type \(.+\)\z/m,
@@ -340,6 +390,16 @@ RSpec.describe "glTF files" do
     end
 
     it "rejects files that are cut off or damaged" do
+      whole = File.binread(binary([0x4E4F534A, json], [0x004E4942, floats]))
+      read = lambda do |bytes|
+        File.binwrite("model.glb", bytes)
+        Riggle.load("model.glb")
+      end
+      sized = ->(bytes) { bytes.dup.tap { |copy| copy[8, 4] = [copy.bytesize].pack("L<") } }
+      expect(read.call(sized.call(whole + "\0" * 8)).meshes.length).to eq(1)
+      [1, 4, 7].each { |rest| expect { read.call(sized.call(whole + "\0" * rest)) }.to raise_error(ArgumentError, "truncated GLB chunk") }
+      expect { read.call(sized.call(whole[0..-2])) }.to raise_error(ArgumentError, "truncated GLB chunk")
+      ["glTF", "glTF\2\0\0\0", whole[0, 11]].each { |bytes| expect { read.call(bytes) }.to raise_error(ArgumentError, "invalid GLB") }
       expect { Riggle.load(binary([0x4E4F534A, json], length: 100)) }.to raise_error(ArgumentError, "invalid GLB")
       expect { Riggle.load(binary([0x4E4F534A, json], version: 1)) }.to raise_error(ArgumentError, "invalid GLB")
       expect { Riggle.load(binary([0x004E4942, floats])) }.to raise_error(ArgumentError, "GLB is missing JSON")
