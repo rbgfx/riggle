@@ -1005,7 +1005,6 @@ module Riggle
       result = {}
       Riggle.read_text(path).each_line do |line|
         fields = line.split
-        next if fields.empty? || fields.first.start_with?("#")
         keyword = fields.shift
         if keyword == "newmtl"
           current = Material.new(name: fields.join(" "), base_color_factor: [1, 1, 1, 1])
@@ -1417,7 +1416,7 @@ module Riggle
 
         return [parse_json(bytes), nil]
       end
-      raise ArgumentError, "invalid GLB" unless bytes.bytesize >= 12 && bytes.byteslice(4, 8).unpack("L<2") == [2, bytes.bytesize]
+      raise ArgumentError, "invalid GLB" unless bytes.byteslice(4, 8).unpack("L<2") == [2, bytes.bytesize]
       cursor = 12
       json = nil
       binary = nil
