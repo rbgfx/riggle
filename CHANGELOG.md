@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Write fewer vertices for flat parts in `Scene#simplify` and `riggle convert --triangles`.
+
 ## [0.9.0] - 2026-12-28
 
 - Leave out the triangles that a shape needs least with `riggle convert scan.ply small.glb --triangles 5000` and `Scene#simplify`. Outlines, textures, colors, and materials stay in place, and closed shapes stay closed.

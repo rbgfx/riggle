@@ -31,17 +31,27 @@ module Riggle
     def pick(primitive, corners)
       return if corners.empty?
 
+      picked = keep(primitive, corners)
+      return picked unless faceted?(primitive)
+
+      # On a flat part, the triangles still share their vertices.
+      Normals.flat(picked, picked.indices.each_slice(3))
+      values = [picked.positions, picked.uvs, picked.colors, picked.joints, picked.weights, *picked.targets&.map(&:positions)].compact
+      places = {}
+      keep(picked, picked.normals.map.with_index { |normal, index| places[[normal.to_a.map { |value| (value * 1e6).round }, *values.map { |list| list[index] }]] ||= index })
+    end
+    private_class_method :pick
+
+    def keep(primitive, corners)
       used = corners.uniq
       places = used.each_with_index.to_h
       picked = primitive.dup
       %i[positions normals uvs colors joints weights].each { |name| picked[name] = picked[name]&.values_at(*used) }
       picked.targets = picked.targets&.map { |target| MorphTarget.new(positions: target.positions&.values_at(*used), normals: target.normals&.values_at(*used)) }
       picked.indices = corners.map { |corner| places[corner] }
-      return picked unless faceted?(primitive)
-
-      Normals.flat(picked, picked.indices.each_slice(3))
+      picked
     end
-    private_class_method :pick
+    private_class_method :keep
 
     # Triangles that each have one normal need new ones.
     def faceted?(primitive)

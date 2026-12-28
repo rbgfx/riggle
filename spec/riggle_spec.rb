@@ -1689,6 +1689,7 @@ RSpec.describe Riggle do
       expect(primitive.material.name).to eq("wood")
       primitive.positions.zip(primitive.uvs).each { |position, uv| expect(points.zip(steps * 6)).to include([position.to_a, uv.to_a]) } if options[:uvs]
       expect(primitive.normals.map { |normal| normal.to_a.map(&:abs).sort }.uniq).to eq([[0, 0, 1]]) if options[:normals]
+      expect(primitive.positions.length).to eq(24) if options[:normals]
     end
 
     # An open sheet keeps its outline, and the line between two materials.
