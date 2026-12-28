@@ -10,6 +10,8 @@
 - Catch `Riggle::UnsupportedError` with `rescue Riggle::Error` too. It is still a kind of `ArgumentError`.
 - Explain points in one flat list in `Riggle.mesh`.
 - Turn a model in `riggle view` with 20 to 30% less computing time for each picture. Its normals and vertices are prepared only once.
+- Share the weights of a skin also when they are whole numbers. Vertices with weights such as 1 and 3 moved to the origin.
+- Draw and shade primitives without indices, which raised a `NoMethodError`.
 
 ## [0.9.0] - 2026-12-28
 

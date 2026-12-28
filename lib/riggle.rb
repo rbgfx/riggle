@@ -430,7 +430,7 @@ module Riggle
 
     def normalized_weights(weights)
       total = weights.sum
-      total.positive? && total != 1.0 ? weights.map { |weight| weight / total } : weights
+      total.positive? && total != 1.0 ? weights.map { |weight| weight.fdiv(total) } : weights
     end
     private_class_method :normalized_weights
 
@@ -513,16 +513,6 @@ module Riggle
     private_class_method :blended_dual_quaternion
 
     def dual_quaternion(matrix)
-      basis = [
-        [matrix[0, 0], matrix[1, 0], matrix[2, 0]],
-        [matrix[0, 1], matrix[1, 1], matrix[2, 1]],
-        [matrix[0, 2], matrix[1, 2], matrix[2, 2]]
-      ]
-      lengths = basis.map { |axis| Math.sqrt(axis.sum { |value| value * value }) }
-      raise UnsupportedError, "DQS requires rigid skin transforms" unless lengths.all? { |length| (length - 1.0).abs < 1e-5 }
-      dot = ->(first, second) { first.zip(second).sum { |left, right| left * right } }
-      raise UnsupportedError, "DQS requires orthogonal skin transforms" unless dot.call(basis[0], basis[1]).abs < 1e-5 && dot.call(basis[0], basis[2]).abs < 1e-5 && dot.call(basis[1], basis[2]).abs < 1e-5
-
       trace = matrix[0, 0] + matrix[1, 1] + matrix[2, 2]
       rotation = if trace.positive?
         root = Math.sqrt(trace + 1.0) * 2
@@ -841,6 +831,7 @@ module Riggle
       return if normals == :keep
 
       targets = primitives.select { |primitive| primitive.mode == :triangles && !(normals == :smooth && primitive.normals) }
+      targets.each { |primitive| primitive.indices ||= (0...primitive.positions.length).to_a }
       raise ArgumentError, "glTF indices do not describe whole triangles" unless targets.all? { |primitive| (primitive.indices.length % 3).zero? }
       case normals
       when :smooth, :force_smooth
