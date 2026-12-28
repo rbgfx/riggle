@@ -209,6 +209,7 @@ RSpec.describe "Model files" do
       expect(shapes("a.stl", "solid\nendsolid").first.positions).to eq([])
       header = "solid facet\nfacet".ljust(80).b
       expect(shapes("a.stl", header + [1].pack("L<") + facet.call([0, 0, 0], [1, 0, 0], [0, 1, 0])).first.indices).to eq([0, 1, 2])
+      expect(shapes("a.stl", header + [0].pack("L<")).first.positions).to eq([])
       # Bytes after the last triangle do not matter.
       longer = "solid part".ljust(80).b + [2].pack("L<") + facet.call([0, 0, 0], [1, 0, 0], [0, 1, 0]) + facet.call([0, 0, 1], [1, 0, 0], [0, 1, 0]) + "more"
       shape = shapes("a.stl", longer).first
