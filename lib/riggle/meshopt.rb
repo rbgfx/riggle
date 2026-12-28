@@ -5,17 +5,17 @@ module Riggle
   # example from gltfpack. The names follow the bitstream in the specification of the KHR extension.
   module Meshopt
     NAMES = %w[KHR_meshopt_compression EXT_meshopt_compression].freeze
-    STRIDES = { "OCTAHEDRAL" => [4, 8], "QUATERNION" => [8], "COLOR" => [4, 8] }.freeze
+    STRIDES = { "OCTAHEDRAL" => [4, 8], "QUATERNION" => [8], "COLOR" => [4, 8] }.each_value(&:freeze).freeze
     ZEROS = Array.new(16, 0).freeze
     # The values that a byte holds with 1, 2, or 4 bits for each.
     CODES = {
       1 => Array.new(256) { |byte| Array.new(8) { |place| byte[place] } },
       2 => Array.new(256) { |byte| [byte >> 6, (byte >> 4) & 3, (byte >> 2) & 3, byte & 3] },
       4 => Array.new(256) { |byte| [byte >> 4, byte & 15] }
-    }.freeze
+    }.each_value { |list| list.each(&:freeze).freeze }.freeze
     # The bits of a delta for each mode of a group: in version 0, and for the control modes 0 and 1 of version 1.
     OLD_BITS = [0, 2, 4, 8].freeze
-    CONTROL_BITS = [[0, 1, 2, 4], [1, 2, 4, 8]].freeze
+    CONTROL_BITS = [[0, 1, 2, 4], [1, 2, 4, 8]].each(&:freeze).freeze
     BYTE_DELTAS = Array.new(256) { |value| value.odd? ? 255 - (value >> 1) : value >> 1 }.freeze
     private_constant :STRIDES, :ZEROS, :CODES, :OLD_BITS, :CONTROL_BITS, :BYTE_DELTAS
 

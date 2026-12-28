@@ -594,7 +594,7 @@ module Riggle
 
   class Scene
     # The values of a node that a file or a builder leaves open.
-    REST = { translation: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1], weights: nil }.freeze
+    REST = { translation: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1], weights: nil }.each_value(&:freeze).freeze
     private_constant :REST
 
     attr_reader :meshes, :nodes, :materials, :animations, :skins, :scenes, :default_scene

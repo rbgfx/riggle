@@ -11,9 +11,9 @@ module Riggle
       %w[short int16] => ["s<", "s>", 2], %w[ushort uint16] => ["S<", "S>", 2],
       %w[int int32] => ["l<", "l>", 4], %w[uint uint32] => ["L<", "L>", 4],
       %w[float float32] => ["e", "g", 4], %w[double float64] => ["E", "G", 8]
-    }.flat_map { |names, type| names.map { |name| [name, type] } }.to_h.freeze
+    }.flat_map { |names, type| names.map { |name| [name, type.freeze] } }.to_h.freeze
     ORDERS = { "ascii" => nil, "binary_little_endian" => 0, "binary_big_endian" => 1 }.freeze
-    UVS = [%w[s t], %w[u v], %w[texture_u texture_v]].freeze
+    UVS = [%w[s t], %w[u v], %w[texture_u texture_v]].each(&:freeze).freeze
     FACES = %w[vertex_indices vertex_index].freeze
     # The value of a color that is as bright as it can be.
     WHITE = { "uchar" => 255.0, "uint8" => 255.0, "ushort" => 65_535.0, "uint16" => 65_535.0 }.freeze

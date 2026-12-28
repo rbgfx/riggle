@@ -3,6 +3,23 @@
 require "pp"
 
 RSpec.describe Riggle do
+  it "reads and writes models inside of a Ractor", if: defined?(Ractor) && Ractor.method_defined?(:value) do
+    script = <<~RUBY
+      Warning[:experimental] = false
+      scene = Riggle.mesh([[0, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 1, 2]], uvs: [[0, 0], [1, 0], [0, 1]])
+      same = %w[glb stl ply].map do |format|
+        scene.public_send("write_\#{format}", "one.\#{format}")
+        copy = Ractor.new(format) { |name| Riggle.load("one.\#{name}").public_send("write_\#{name}", "two.\#{name}") }.value
+        File.binread(copy) == File.binread("one.\#{format}")
+      end
+      print same.inspect
+    RUBY
+    Dir.mktmpdir do |directory|
+      output, = Open3.capture2e(RbConfig.ruby, "-I#{File.expand_path("../lib", __dir__)}", "-rriggle", "-e", script, chdir: directory)
+      expect(output).to eq("[true, true, true]")
+    end
+  end
+
   it "has a version number" do
     expect(Riggle::VERSION).not_to be nil
   end
