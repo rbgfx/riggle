@@ -52,7 +52,7 @@ RSpec.describe "Riggle::Preview" do
     corner = Riggle::Vec3.new(x: 2, y: 2, z: 2)
     space = Riggle::Bounds.new(min: corner * -1, max: corner)
     slope = Math.tan(Math::PI / 12)
-    [[108, 108, slope / 1.08], [108, 216, slope / 1.08 / 2]].each do |width, height, reach|
+    [[432, 432, slope / 1.08], [216, 108, slope / 1.08], [108, 216, slope / 1.08 / 2]].each do |width, height, reach|
       # The sphere around the space touches the margin.
       distance = Math.sqrt(12) / Math.sin(Math.atan(reach))
       half = height / 2 / slope / distance
@@ -84,6 +84,7 @@ RSpec.describe "Riggle::Preview" do
   it "keeps the colors of a material within their range" do
     odd = ->(factor, **options) { pixel(draw(square(material: Riggle::Material.new(base_color_factor: factor, unlit: true, **options)), linear_colors: false)) }
     expect(odd.call([-0.5, 7, 1, 1])).to eq([0, 255, 255, 255])
+    expect(pixel(draw(square(material: material(base_color_factor: [-0.5, 7, 0, 1], emissive: [-3, 0.2, 9]))))).to eq([0, 255, 255, 255])
     expect(odd.call([0, 1, 0], alpha_mode: "BLEND")).to eq([0, 255, 0, 255])
     expect(odd.call(nil, alpha_mode: "BLEND")).to eq([255] * 4)
     expect(odd.call([0, 0, 0, 1], emissive: [-3, 9, 0.2])).to eq([0, 255, 51, 255])
