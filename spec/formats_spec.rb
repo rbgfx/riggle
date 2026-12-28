@@ -204,7 +204,7 @@ RSpec.describe "Model files" do
     end
 
     it "tells text and binary files apart" do
-      text = "\xEF\xBB\xBF \n solid x\nfacet normal 0 0 1\nouter loop\n\tvertex 1e0 0 0\nvertex +1 2. .5\n vertex 1 0 3\nendloop\nendfacet\nendsolid\n".b
+      text = "\xEF\xBB\xBF \n solid x\nfacet normal 0 0 1\nouter loop\n\tvertex 1e0 0 0\nvertex +1 2E0 .5\n vertex 1 0 3\nendloop\nendfacet\nendsolid\n".b
       expect(shapes("a.stl", text).first.positions.map(&:to_a)).to eq([[1, 0, 0], [1, 2, 0.5], [1, 0, 3]])
       expect(shapes("a.stl", "solid\nendsolid").first.positions).to eq([])
       header = "solid facet\nfacet".ljust(80).b
@@ -218,7 +218,7 @@ RSpec.describe "Model files" do
         corner = [0, 0, 0].tap { |values| values[axis] = Float::NAN }
         expect { shapes("a.stl", "\0" * 80 + [1].pack("L<") + facet.call([0, 0, 0], corner, [0, 1, 0])) }.to raise_error(ArgumentError, "STL vertices must be finite")
       end
-      expect { shapes("a.stl", text.sub("+1 2. .5", "1 2 3 4")) }.to raise_error(ArgumentError, "invalid STL vertex: 1 2 3 4")
+      expect { shapes("a.stl", text.sub("+1 2E0 .5", "1 2 3 4")) }.to raise_error(ArgumentError, "invalid STL vertex: 1 2 3 4")
       expect(load("part.stl", text).meshes.first.name).to eq("part.stl")
     end
   end

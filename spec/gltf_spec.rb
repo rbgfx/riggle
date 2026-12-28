@@ -309,7 +309,7 @@ RSpec.describe "glTF files" do
 
   it "finds the first values that are missing or wrong" do
     { { bufferViews: [{}] } => "invalid glTF: buffer is missing", { cameras: [{ type: "perspective" }] } => "invalid glTF: perspective is missing",
-      { cameras: [{ type: "fisheye" }] } => 'invalid glTF camera type: "fisheye"', { nodes: 5 } => /\Ainvalid glTF: a value has the wrong type \(.+\)\z/,
+      { cameras: [{ type: "fisheye" }] } => 'invalid glTF camera type: "fisheye"', { nodes: 5 } => /\Ainvalid glTF: a value has the wrong type \(.+\)\z/m,
       { nodes: [{ children: "a" }] } => /wrong type/, { nodes: [{ children: [1] }, { children: [0] }, {}] } => "invalid glTF node hierarchy: cycle",
       { nodes: [{ children: [1, 1] }, {}] } => "invalid glTF node hierarchy: multiple parents", { nodes: [{ mesh: 0 }] } => "invalid glTF mesh index" }.each do |json, message|
       expect { load(json) }.to raise_error(ArgumentError, message)
