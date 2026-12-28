@@ -116,6 +116,8 @@ RSpec.describe "Model files" do
         expect(shapes("a.ply", "#{ply("ascii", *lines)}0 0 0 #{white} #{half} 0 #{half}\n").first.colors.first.to_a).to eq([1, 0.2, 0, 0.2])
         expect(shapes("a.ply", "#{ply("ascii", *lines[0..-2])}0 0 0 #{half} 0 #{white}\n").first.colors.first.to_a).to eq([0.2, 0, 1, 1])
       end
+      mixed = %w[uchar ushort float ushort].zip(%w[red green blue alpha]).map { |type, name| "property #{type} #{name}" }
+      expect(shapes("a.ply", "#{ply("ascii", "element vertex 1", *%w[x y z].map { |name| "property float #{name}" }, *mixed)}0 0 0 51 13107 0.2 13107\n").first.colors.first.to_a).to eq([0.2] * 4)
       # A color without a blue, or a normal without a z, is none.
       text = "#{ply("ascii", "element vertex 1", *%w[x y z nx ny red green s].map { |name| "property float #{name}" })}1 2 3 4 5 6 7 8\n"
       expect(shapes("a.ply", text).first.to_h.compact.keys).to eq(%i[positions indices mode])
@@ -166,11 +168,33 @@ RSpec.describe "Model files" do
       little = ply("binary_little_endian", *vertex, *face).sub("list uchar", "list char") + points.flatten.pack("e*")
       expect { shapes("a.ply", little + [-1].pack("c")) }.to raise_error(ArgumentError, "invalid PLY list length: -1")
       ["", [3].pack("c"), [3, 0, 1].pack("cl<2")].each { |rest| expect { shapes("a.ply", little + rest) }.to raise_error(ArgumentError, "PLY file is truncated") }
+      solid = ply("binary_little_endian", *vertex) + points.flatten.pack("e*")
+      expect { shapes("a.ply", solid[0..-2]) }.to raise_error(ArgumentError, "PLY file is truncated")
       expect { shapes("a.ply", little.sub("list char", "list float") + [1.5].pack("e")) }.to raise_error(ArgumentError, "invalid PLY list length: 1.5")
       # Strips of triangles matter only when there are some.
       strips = ->(count) { ply("ascii", *vertex, "element tristrips #{count}", "property list int int vertex_indices") + rows + "3 0 1 2\n" * count }
       expect { shapes("a.ply", strips.call(1)) }.to raise_error(Riggle::UnsupportedError, "PLY triangle strips are not supported")
       expect(shapes("a.ply", strips.call(0)).first.mode).to eq(:points)
+    end
+
+    it "reads a face with ten corners" do
+      ring = (0..9).map { |index| "#{index} #{index * index} 0\n" }.join
+      text = "#{ply("ascii", "element vertex 10", "property float x", "property float y", "property float z", "element face 1", "property list uchar int vertex_indices")}#{ring}010 #{(0..9).to_a.join(" ")}\n"
+      expect(shapes("a.ply", text).first.indices).to eq((1..8).flat_map { |index| [0, index, index + 1] })
+    end
+
+    it "multiplies the colors of vertices and materials within the range of a byte" do
+      color = ->(*values) { Riggle::Color.new(**%i[r g b a].zip(values).to_h) }
+      corners = points.map { |point| vec(*point) }
+      up = [vec(0, 0, 1)] * 3
+      painted = Riggle::Primitive.new(positions: corners, normals: up, indices: [0, 1, 2, 2, 1, 0], colors: [nil, color.call(-1, 1, 9, 0), color.call(1, 1, 0.5, 1)], material: Riggle::Material.new(base_color_factor: [0.2, 0.4, 0.6, 0.8]))
+      plain = Riggle::Primitive.new(positions: corners, normals: up, colors: [color.call(0.2, 0.4, 0.6, 0.8)] * 3)
+      empty = Riggle::Primitive.new(positions: [], indices: [])
+      Riggle::PLY.write("b.ply", [painted, empty, plain])
+      data = File.binread("b.ply").split("end_header\n".b, 2).last
+      expect(data.unpack("x24C4" * 6).each_slice(4).to_a).to eq([[51, 102, 153, 204], [0, 102, 255, 0], [51, 102, 77, 204], *[[51, 102, 153, 204]] * 3])
+      expect(data.unpack("Cl<3" * 3, offset: 28 * 6)).to eq([3, 0, 1, 2, 3, 2, 1, 0, 3, 3, 4, 5])
+      expect { Riggle::PLY.write("b.ply", [empty]) }.to raise_error(ArgumentError, "there are no triangles or points to write")
     end
 
     it "writes the bytes that the format describes" do
@@ -279,9 +303,9 @@ RSpec.describe "Model files" do
       File.binwrite("red.png", png)
       red, green = %w[red.png green.jpg].map { |name| Riggle::TextureRef.new(path: name) }
       looks = [
-        Riggle::Material.new(base_color_texture: red, metallic_roughness_texture: green, emissive_texture: red, normal_texture: green, emissive: [0.5, 3, 6], alpha_mode: "MASK", alpha_cutoff: 0.2, metallic: 0.3, roughness: 0.4, double_sided: true),
+        Riggle::Material.new(base_color_texture: red, metallic_roughness_texture: green, emissive_texture: red, normal_texture: green, emissive: [-0.5, 3, 6], base_color_factor: [-1, 1, 1, 1], alpha_mode: "MASK", alpha_cutoff: 0.2, metallic: 0.3, roughness: 0.4, double_sided: true),
         Riggle::Material.new(unlit: true, ior: 1.5, transmission: 0, emissive: [1, 0.5, 0], alpha_mode: "OPAQUE", base_color_factor: [1, 1, 1, 0.5], alpha_cutoff: 0.7, normal_texture: red, normal_scale: 2),
-        Riggle::Material.new(ior: 1.2, transmission: 0.5)
+        Riggle::Material.new(ior: 1.2, transmission: 0.5, emissive: [0.75, 1.5, 0])
       ]
       shapes = looks.map { |look| Riggle::Primitive.new(positions: [vec(0, 0, 0)], mode: :points, material: look) }
       Riggle::GLB.write("a.glb", shapes)
@@ -290,11 +314,12 @@ RSpec.describe "Model files" do
       expect(json[:bufferViews][json[:images][0][:bufferView]]).not_to have_key(:target)
       expect(json[:textures]).to eq([{ source: 0 }, { source: 1 }])
       one, two, three = json[:materials]
-      expect(one).to eq(pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 1], baseColorTexture: { index: 0 }, metallicFactor: 0.3, roughnessFactor: 0.4, metallicRoughnessTexture: { index: 1 } }, emissiveTexture: { index: 0 },
-                        emissiveFactor: [0.5 / 6, 0.5, 1], normalTexture: { index: 1, scale: 1 }, alphaMode: "MASK", alphaCutoff: 0.2, doubleSided: true, extensions: { KHR_materials_emissive_strength: { emissiveStrength: 6 } })
+      expect(one).to eq(pbrMetallicRoughness: { baseColorFactor: [0, 1, 1, 1], baseColorTexture: { index: 0 }, metallicFactor: 0.3, roughnessFactor: 0.4, metallicRoughnessTexture: { index: 1 } }, emissiveTexture: { index: 0 },
+                        emissiveFactor: [0, 0.5, 1], normalTexture: { index: 1, scale: 1 }, alphaMode: "MASK", alphaCutoff: 0.2, doubleSided: true, extensions: { KHR_materials_emissive_strength: { emissiveStrength: 6 } })
       expect(two).to include(emissiveFactor: [1, 0.5, 0], extensions: { KHR_materials_unlit: {} }, alphaMode: "OPAQUE", normalTexture: { index: 0, scale: 2 })
       expect(two).not_to have_key(:alphaCutoff)
-      expect(three[:extensions]).to eq(KHR_materials_ior: { ior: 1.2 }, KHR_materials_transmission: { transmissionFactor: 0.5 })
+      expect(three[:emissiveFactor]).to eq([0.5, 1, 0])
+      expect(three[:extensions]).to eq(KHR_materials_emissive_strength: { emissiveStrength: 1.5 }, KHR_materials_ior: { ior: 1.2 }, KHR_materials_transmission: { transmissionFactor: 0.5 })
       expect(json[:extensionsUsed]).to contain_exactly("KHR_materials_emissive_strength", "KHR_materials_unlit", "KHR_materials_ior", "KHR_materials_transmission")
     end
 
@@ -328,7 +353,7 @@ RSpec.describe "Model files" do
       uvs = [nil, nil, Riggle::Vec2.new(x: 1, y: 0.25), Riggle::Vec2.new(x: 0, y: 1)]
       look = Riggle::Material.new(name: " wet\n paint ", base_color_factor: [1, 0.5, 0.25, 0.75], metallic: 0.5, roughness: 0.125, emissive: [0, 1, 2])
       parts = [
-        Riggle::Primitive.new(positions: points, normals: up, uvs: uvs, indices: [2, 1, 3], material: look, colors: [nil, nil, *[Riggle::Color.new(r: 0, g: 0.5, b: 1, a: 1)] * 2]),
+        Riggle::Primitive.new(positions: points, normals: up, uvs: uvs, indices: [2, 1, 3, 3, 1, 2], material: look, colors: [nil, nil, *[Riggle::Color.new(r: 0, g: 0.5, b: 1, a: 1)] * 2]),
         Riggle::Primitive.new(positions: points.last(3), normals: up.first(3)),
         Riggle::Primitive.new(positions: points.last(3), uvs: uvs.last(3), normals: [nil, *up.first(2)]),
         Riggle::Primitive.new(positions: points.last(2), uvs: uvs.last(2), mode: :points, material: Riggle::Material.new(name: "wet paint")),
@@ -350,6 +375,7 @@ RSpec.describe "Model files" do
         vn 0 0 1
         vn 0 0 1
         f 1/1/1 2/2/2 3/3/3
+        f 3/3/3 2/2/2 1/1/1
         usemtl default
         v 0 0.1 0
         v 2 0 1e-07
