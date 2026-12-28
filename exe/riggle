@@ -123,10 +123,11 @@ def view(input, clip:, time:, terminal:, width: terminal ? 320 : 640, height: te
   pose(scene, clip, time) if time
   playing = find_clip(scene, clip) if clip && !time
   options = colors({ **looks(input), background: background, **options })
-  primitives = scene.world_primitives
+  primitives = Riggle::Preview.shade(scene.world_primitives, options[:normals])
   # An empty model fails before the window opens.
   options[:textures] = Riggle::Preview.load_textures(primitives, [width, height].max)
   Riggle::Preview.render(primitives, width: 1, height: 1, **options)
+  options[:buffers] = {}.compare_by_identity unless playing
   # The camera stays where it is while the model moves.
   poses = playing ? (0..8).map { |step| scene.apply_pose!(playing.sample(playing.duration * step / 8.0)).bounds } : [scene.bounds]
   options[:bounds] = Riggle::Preview.around(poses)
@@ -184,13 +185,13 @@ end
 
 # As in a technical drawing, the view from above is over the one from the front, and the one from the right beside it.
 def draw_views(scene, width: 640, height: 480, turn: 30, tilt: 20, **options)
-  primitives = scene.world_primitives
-  textures = Riggle::Preview.load_textures(primitives, [width, height].max / 2)
+  primitives = Riggle::Preview.shade(scene.world_primitives, options[:normals])
+  shared = { textures: Riggle::Preview.load_textures(primitives, [width, height].max / 2), buffers: {}.compare_by_identity }
   left, top = width / 2, height / 2
   sheet = Tessel::Image.new(width, height)
   [[0, 90, 0, 0], [turn, tilt, left, 0], [0, 0, 0, top], [90, 0, left, top]].each do |around, above, x, y|
     size = { width: x.zero? ? left : width - left, height: y.zero? ? top : height - top }
-    view = Riggle::Preview.render(primitives, turn: around, tilt: above, bounds: scene.bounds, textures: textures, **size, **options)
+    view = Riggle::Preview.render(primitives, turn: around, tilt: above, bounds: scene.bounds, **shared, **size, **options)
     sheet.blit(Tessel::Image.from_rgba(view.width, view.height, view.to_rgba_bytes), x, y, blend: :copy)
   end
   sheet

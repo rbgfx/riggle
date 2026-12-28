@@ -3,6 +3,21 @@
 require "pp"
 
 RSpec.describe Riggle do
+  it "draws the same pictures when normals and buffers are shared between them" do
+    require "riggle/preview"
+    model = Riggle.mesh([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]]).world_primitives
+    options = { width: 24, height: 18, edges: "#ff0000" }
+    shaded = Riggle::Preview.shade(model, :flat)
+    expect(model.first.normals).to be_nil
+
+    buffers = {}.compare_by_identity
+    [0, 90].each do |turn|
+      shared = Riggle::Preview.render(shaded, turn: turn, buffers: buffers, **options)
+      expect(shared.to_rgba_bytes).to eq(Riggle::Preview.render(model, turn: turn, **options).to_rgba_bytes)
+    end
+    expect(buffers.length).to eq(1)
+  end
+
   it "catches all of its errors by their base class" do
     [Riggle::UnsupportedError].each do |kind|
       caught = begin
