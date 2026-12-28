@@ -98,7 +98,9 @@ needs Tessel and the [RBGL](https://github.com/rbgfx/rbgl) gem, version 1.2.0 or
 but no window. `--turn` goes around the model and `--tilt` above it, in degrees. `--size
 1280x960` and `--background white` or `"#223344"` change the picture. Without a background, PNG
 files are transparent. Models for 3D printers often need `--up z`. `--edges "#000000"`
-draws lines around each triangle and needs RBGL 1.5.0 or newer.
+draws lines around each triangle and needs RBGL 1.5.0 or newer. `--views` draws the model
+four times at the same scale, as in a technical drawing: from the front, from above over it, from
+the right beside it, and in the corner as `--turn` and `--tilt` say.
 `riggle render robot.glb - | termvas view -` shows the picture in the terminal with
 [Termvas](https://github.com/rbgfx/termvas).
 

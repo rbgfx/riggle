@@ -16,8 +16,8 @@ USAGE = <<~TEXT
                         [--triangles N]
          riggle render INPUT IMAGE [--clip NAME] [--time SECONDS] [--size WxH]
                        [--turn DEGREES] [--tilt DEGREES] [--up y|z] [--background COLOR]
-                       [--edges COLOR]
-         riggle view INPUT [--clip NAME] [--terminal] [the options of render]
+                       [--edges COLOR] [--views]
+         riggle view INPUT [--clip NAME] [--terminal] [the options of render, but not --views]
 
   info shows what is in OBJ, glTF, STL, and PLY files.
   convert writes a GLB, OBJ, STL, or PLY file, which the name of OUTPUT selects. --clip and --time
@@ -30,6 +30,8 @@ USAGE = <<~TEXT
   the model, 30 degrees by default, and --tilt goes above it, 20 degrees by default. Models for 3D
   printers often lie on their back without --up z. Without --background, PNG files are transparent.
   --edges "#000000" draws lines around each triangle.
+  --views draws the model four times at the same scale: from the front, from above over it, from the
+  right beside it, and in the corner as --turn and --tilt say.
   view shows the model in a window, or in the terminal with --terminal. Drag the mouse or use the
   arrow keys to turn it, and scroll or press + and - to zoom. q quits. --clip plays an animation.
 TEXT
@@ -180,7 +182,21 @@ ensure
   window&.close
 end
 
-def render(input, output, clip:, time:, **options)
+# As in a technical drawing, the view from above is over the one from the front, and the one from the right beside it.
+def draw_views(scene, width: 640, height: 480, turn: 30, tilt: 20, **options)
+  primitives = scene.world_primitives
+  textures = Riggle::Preview.load_textures(primitives, [width, height].max / 2)
+  left, top = width / 2, height / 2
+  sheet = Tessel::Image.new(width, height)
+  [[0, 90, 0, 0], [turn, tilt, left, 0], [0, 0, 0, top], [90, 0, left, top]].each do |around, above, x, y|
+    size = { width: x.zero? ? left : width - left, height: y.zero? ? top : height - top }
+    view = Riggle::Preview.render(primitives, turn: around, tilt: above, bounds: scene.bounds, textures: textures, **size, **options)
+    sheet.blit(Tessel::Image.from_rgba(view.width, view.height, view.to_rgba_bytes), x, y, blend: :copy)
+  end
+  sheet
+end
+
+def render(input, output, clip:, time:, views: false, **options)
   extension = output == "-" ? ".png" : File.extname(output).downcase
   raise ArgumentError, "the image must end in .png, .jpg, or .jpeg" unless %w[.png .jpg .jpeg].include?(extension)
 
@@ -188,8 +204,12 @@ def render(input, output, clip:, time:, **options)
   pose(scene, clip, time || 0.0) if clip || time
   load_preview
   options[:background] ||= "#ffffff" unless extension == ".png"
-  image = Riggle::Preview.render(scene.world_primitives, **looks(input), **colors(options))
-  return $stdout.binmode.write(Tessel::PNG.encode(Tessel::Image.from_rgba(image.width, image.height, image.to_rgba_bytes))) if output == "-"
+  options = { **looks(input), **colors(options) }
+  image = views ? draw_views(scene, **options) : Riggle::Preview.render(scene.world_primitives, **options)
+  if output == "-"
+    image = Tessel::Image.from_rgba(image.width, image.height, image.to_rgba_bytes) unless views
+    return $stdout.binmode.write(Tessel::PNG.encode(image))
+  end
 
   image.write(output)
   puts output
@@ -254,6 +274,7 @@ begin
       opts.on("--background COLOR") { |value| options[:background] = value }
       opts.on("--edges COLOR") { |value| options[:edges] = value }
       opts.on("--terminal") { options[:terminal] = true } if command == "view"
+      opts.on("--views") { options[:views] = true } if command == "render"
     end.parse!(ARGV)
     if command == "view"
       raise ArgumentError, "view needs one file" unless ARGV.length == 1

@@ -1888,6 +1888,15 @@ RSpec.describe Riggle do
         expect(image[20, 15].each_with_index.select { |value, _| value > 100 }.map(&:last)).to eq([channel, 3])
       end
 
+      expect(riggle("render", "box.obj", "views.png", "--size", "81x60", "--views", "--turn", "180", "--tilt", "0").first).to eq("views.png\n")
+      views = Tessel.read("views.png")
+      expect([views.width, views.height, views[0, 0]]).to eq([81, 60, [0, 0, 0, 0]])
+      # From above, from the back as the options say, from the front, and from the right, where the box is open.
+      seen = [[20, 15], [60, 15], [20, 45], [60, 45]].map { |x, y| views[x, y].each_with_index.select { |value, _| value > 100 }.map(&:last) }
+      expect(seen).to eq([[1, 3], [2, 3], [0, 3], []])
+      expect(riggle("render", "box.obj", "-", "--size", "20x20", "--views").first.b).to start_with("\x89PNG".b)
+      expect(riggle("view", "box.obj", "--views")[1]).to eq("riggle: invalid option: --views\n")
+
       # The files of an OBJ model hold its picture and how clear it is.
       Tessel::Image.new(2, 2, fill: [0, 0, 240, 255]).write("blue.png")
       File.write("card.mtl", "newmtl card\nKd 1 1 1\nd 0.5\nmap_Kd blue.png\n")
