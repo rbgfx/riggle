@@ -69,6 +69,7 @@ RSpec.describe Riggle do
 
   it "names mistakes in points, faces, and options" do
     points = [[0, 0, 0], [1, 0, 0], [0, 1, 0]]
+    expect { Riggle.mesh([0, 0, 0], []) }.to raise_error(ArgumentError, "a point needs three finite numbers, got 0")
     expect { Riggle.mesh([[0, 0]], []) }.to raise_error(ArgumentError, "a point needs three finite numbers, got [0, 0]")
     expect { Riggle.mesh([[0, 0, Float::NAN]], []) }.to raise_error(ArgumentError, /three finite numbers/)
     [[0, 1, 3], [0, 1], [0, 1, -1]].each { |face| expect { Riggle.mesh(points, [face]) }.to raise_error(ArgumentError, "a face needs three or more indices of points, got #{face}") }

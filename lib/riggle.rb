@@ -1534,7 +1534,7 @@ module Riggle
   def self.mesh(points, faces, normals: :keep, uvs: nil, colors: nil, material: nil, name: nil)
     Normals.check(normals)
     positions = points.map do |point|
-      x, y, z, *rest = point.is_a?(Array) ? point : [point.x, point.y, point.z]
+      x, y, z, *rest = point.respond_to?(:z) ? [point.x, point.y, point.z] : point
       raise ArgumentError, "a point needs three finite numbers, got #{point.inspect}" unless rest.empty? && [x, y, z].all? { |value| value.is_a?(Numeric) && value.real? && value.to_f.finite? }
 
       Vec3.new(x: x.to_f, y: y.to_f, z: z.to_f)

@@ -8,6 +8,7 @@
 - Read and write models inside of a `Ractor`.
 - Draw a model from the front, from above, from the right, and at an angle in one picture with `riggle render --views`.
 - Catch `Riggle::UnsupportedError` with `rescue Riggle::Error` too. It is still a kind of `ArgumentError`.
+- Explain points in one flat list in `Riggle.mesh`.
 
 ## [0.9.0] - 2026-12-28
 
