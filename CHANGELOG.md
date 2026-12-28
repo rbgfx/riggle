@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Write fewer vertices for flat parts in `Scene#simplify` and `riggle convert --triangles`.
+- Simplify models in about 20% less time.
 
 ## [0.9.0] - 2026-12-28
 

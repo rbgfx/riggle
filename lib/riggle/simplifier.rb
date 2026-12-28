@@ -163,6 +163,8 @@ module Riggle
       def measure
         @quadrics = Array.new(@xs.length * 10, 0.0)
         @areas = Array.new(@xs.length, 0.0)
+        @border = {}
+        @fixed = {}
         edges = {}
         @faces.each_with_index do |face, index|
           x, y, z = normal(face[0], face[1], face[2])
@@ -176,27 +178,33 @@ module Riggle
           end
           3.times do |side|
             from, to = face[side], face[(side + 1) % 3]
-            (edges[from < to ? from * @xs.length + to : to * @xs.length + from] ||= []).push(index, side)
+            key = from < to ? from * @xs.length + to : to * @xs.length + from
+            use = index * 3 + side
+            case first = edges[key]
+            when nil then edges[key] = use
+            when :closed then @fixed[from] = @fixed[to] = true
+            else
+              edges[key] = :closed
+              join(first, face, side)
+            end
           end
         end
-        @border = {}
-        @fixed = {}
-        edges.each_value do |uses|
-          first, side = @faces[uses[0]], uses[1]
-          from, to = first[side], first[(side + 1) % 3]
-          if uses.length > 4
-            @fixed[from] = @fixed[to] = true
-          elsif uses.length == 2
-            @border[from] = @border[to] = true
-            fence(first, from, to, BORDER)
-          else
-            second, other = @faces[uses[2]], uses[3]
-            # Neighbors that face opposite sides have no common inside.
-            next @fixed[from] = @fixed[to] = true if second[other] == from
+        edges.each_value do |use|
+          next if use == :closed
 
-            fence(first, from, to, 1.0) unless same?(first[side + 3], second[(other + 1) % 3 + 3]) && same?(first[(side + 1) % 3 + 3], second[other + 3])
-          end
+          face, side = @faces[use / 3], use % 3
+          @border[face[side]] = @border[face[(side + 1) % 3]] = true
+          fence(face, face[side], face[(side + 1) % 3], BORDER)
         end
+      end
+
+      # Checks the two sides of an edge. Neighbors that face opposite sides have no common inside.
+      def join(use, second, other)
+        first, side = @faces[use / 3], use % 3
+        from, to = first[side], first[(side + 1) % 3]
+        return @fixed[from] = @fixed[to] = true if second[other] == from
+
+        fence(first, from, to, 1.0) unless same?(first[side + 3], second[(other + 1) % 3 + 3]) && same?(first[(side + 1) % 3 + 3], second[other + 3])
       end
 
       # Two corners look the same on both sides of an edge.
@@ -217,7 +225,17 @@ module Riggle
       def plane(point, through, x, y, z, weight)
         d = -(x * @xs[through] + y * @ys[through] + z * @zs[through])
         start = point * 10
-        [x * x, x * y, x * z, x * d, y * y, y * z, y * d, z * z, z * d, d * d].each_with_index { |value, index| @quadrics[start + index] += value * weight }
+        q = @quadrics
+        q[start] += x * x * weight
+        q[start + 1] += x * y * weight
+        q[start + 2] += x * z * weight
+        q[start + 3] += x * d * weight
+        q[start + 4] += y * y * weight
+        q[start + 5] += y * z * weight
+        q[start + 6] += y * d * weight
+        q[start + 7] += z * z * weight
+        q[start + 8] += z * d * weight
+        q[start + 9] += d * d * weight
       end
 
       def normal(a, b, c)
@@ -228,8 +246,14 @@ module Riggle
       end
 
       def neighbors(point)
-        @around[point].flat_map { |index| @faces[index].first(3) }.uniq - [point]
+        after = @around[point].map { |index| next_to(@faces[index], point, 1) }
+        # Inside of a surface, each neighbor is the next point of one face.
+        return after unless @border[point] || @fixed[point]
+
+        after | @around[point].map { |index| next_to(@faces[index], point, 2) }
       end
+
+      def next_to(face, point, steps) = face[(face.index(point) + steps) % 3]
 
       # Returns each point that can move with the cost of its best move, the cheapest first.
       def cheapest
@@ -240,14 +264,13 @@ module Riggle
           best = Float::INFINITY
           open = @border[point]
           faces.each do |index|
-            a, b, c = @faces[index]
-            after, before = a == point ? [b, c] : b == point ? [c, a] : [a, b]
-            price = cost(point, after)
+            face = @faces[index]
+            price = cost(point, next_to(face, point, 1))
             best = price if price < best
             # Inside of a surface, it is also the next point of another face.
             next unless open
 
-            price = cost(point, before)
+            price = cost(point, next_to(face, point, 2))
             best = price if price < best
           end
           candidates << [best, point]
