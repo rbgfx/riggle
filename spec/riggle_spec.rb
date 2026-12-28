@@ -1721,6 +1721,60 @@ RSpec.describe Riggle do
     expect { box.simplify(0) }.to raise_error(ArgumentError, "the number of triangles must be a positive integer, got 0")
   end
 
+  it "leaves out triangles in any direction of space" do
+    size = 4
+    axes = [[2, 3, 6], [3, -6, 2], [6, 2, -3]].map { |axis| axis.map { |value| value / 7.0 } }
+    place = ->(*point) { axes.map { |axis| axis.zip(point).sum { |one, other| one * other }.round(9) } }
+    steps = (0..size).to_a.product((0..size).to_a).map { |pair| pair.map { |step| step.fdiv(size) } }
+    squares = (0...size).to_a.product((0...size).to_a).map { |row, column| first = row * (size + 1) + column; [first, first + size + 1, first + size + 2, first + 1] }
+
+    left = ->(points, faces, count) { Riggle.mesh(points, faces).simplify(count).world_primitives.first.positions.map { |position| points.index(position.to_a) } }
+
+    # A roof needs its corners and the ends of its ridge.
+    roof = steps.map { |u, v| place.call(u, [v, 1 - v].min * 1.5, v) }
+    expect(left.call(roof, squares, 4)).to match_array([0, 2, 4, 20, 22, 24])
+
+    # The halves of the sheet face opposite sides, so the line between them stays.
+    sheet = steps.map { |u, v| place.call(u, 0, v) }
+    expect(left.call(sheet, squares, 2)).to match_array([0, 4, 20, 24])
+    expect(left.call(sheet, squares.first(8) + squares.last(8).map(&:reverse), 2)).to include(*10..14)
+  end
+
+  it "keeps the line between two parts of a texture, and the line where three sheets meet" do
+    size = 6
+    squares = lambda do |start|
+      (0...size).to_a.product((0...size).to_a).map { |row, column| first = start + row * (size + 1) + column; [first, first + size + 1, first + size + 2, first + 1] }
+    end
+    steps = (0..size).to_a.product((0..size).to_a).map { |pair| pair.map { |step| step.fdiv(size) } }
+
+    # The line has a corner in the middle, and each part has its own vertices on it.
+    bend = ->(v) { 1 + [v, 1 - v].min }
+    points = steps.map { |u, v| [u * bend.call(v), v, 0] } + steps.map { |u, v| [bend.call(v) + u * (3 - bend.call(v)), v, 0] }
+    uvs = steps.map { |u, v| [u, v] } + steps.map { |u, v| [u + 5, v] }
+    small = Riggle.mesh(points, squares.call(0) + squares.call(steps.length), uvs: uvs).simplify(6).world_primitives.first
+    corners = [[0, 0], [0, 1], [1, 0], [1, 1], [1.5, 0.5], [1, 0], [1, 1], [1.5, 0.5], [3, 0], [3, 1]]
+    expect(small.positions.map { |position| [position.x, position.y].map { |value| value.round(9) } }).to match_array(corners)
+    small.positions.zip(small.uvs).each { |position, uv| expect(points.zip(uvs)).to include([position.to_a, uv.to_a]) }
+
+    sheets = [[1, 0], [-1, 1], [-1, -1]].flat_map { |x, y| steps.map { |u, v| [x * u, y * u, v] } }
+    small = Riggle.mesh(sheets, 3.times.flat_map { |sheet| squares.call(sheet * steps.length) }).simplify(1).world_primitives.first
+    expect(small.positions.select { |position| position.x.zero? }.map(&:z).uniq.sort).to eq((0..size).map { |step| step.fdiv(size) })
+  end
+
+  it "keeps the normals of a smooth shape that it simplifies" do
+    points = (0..8).to_a.product((0..15).to_a).map do |row, column|
+      tilt, turn = Math::PI * row / 8, Math::PI * column / 8
+      [Math.sin(tilt) * Math.cos(turn), Math.cos(tilt), Math.sin(tilt) * Math.sin(turn)]
+    end
+    faces = (0...8).to_a.product((0..15).to_a).map { |row, column| first, second = row * 16 + column, row * 16 + (column + 1) % 16; [first, second, second + 16, first + 16] }
+    ball = Riggle.mesh(points, faces, normals: :smooth)
+    corners = ->(scene) { scene.world_primitives.first.then { |primitive| primitive.positions.zip(primitive.normals) } }
+    small = ball.simplify(80)
+    expect(small.world_primitives.first.indices.length / 3).to be_between(70, 80)
+    expect([small.open_edges, corners.call(small) - corners.call(ball)]).to eq([0, []])
+    expect(small.volume.abs).to be_within(0.5).of(ball.volume.abs)
+  end
+
   it "converts primitives to RBGL buffers and fills missing attributes" do
     require "riggle/rbgl"
     primitive = Riggle::Primitive.new(
@@ -1807,6 +1861,7 @@ RSpec.describe Riggle do
     it "draws lines around the triangles" do
       File.write("square.obj", "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n")
       arguments = ["render", "square.obj", "square.png", "--size", "60x60", "--turn", "0", "--tilt", "0", "--edges", "#ff0000"]
+      require "rbgl"
       unless RBGL::Engine::Pipeline.method_defined?(:depth_bias=)
         expect(riggle(*arguments)[1]).to include("needs rbgl 1.5.0")
         next

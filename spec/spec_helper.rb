@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "riggle"
+require "tessel"
 require "tmpdir"
 require "json"
 
