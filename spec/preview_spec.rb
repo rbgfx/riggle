@@ -66,6 +66,48 @@ RSpec.describe "Riggle::Preview" do
     end
   end
 
+  it "shows a space away from the origin like one around it" do
+    corner = Riggle::Vec3.new(x: 2, y: 2, z: 2)
+    away = Riggle::Vec3.new(x: 40, y: -30, z: 20)
+    moved = square.first.dup.tap { |primitive| primitive.positions = primitive.positions.map { |point| point + away } }
+    pictures = [[square, corner * -1, corner], [[moved], away - corner, away + corner]].map { |primitives, min, max| extent(draw(primitives, width: 200, height: 200, bounds: Riggle::Bounds.new(min: min, max: max))) }
+    expect(pictures.uniq.length).to eq(1)
+  end
+
+  it "shows the back of a deep model" do
+    post = Riggle.mesh([[-0.1, -1, 0], [0.1, -1, 0], [0.1, 1, 0], [-0.1, 1, 0]], [[0, 1, 2, 3]], material: material).world_primitives
+    deep = post + square(depth: -100, size: 20, material: material(base_color_factor: [1, 0, 0, 1]))
+    picture = draw(deep)
+    expect([pixel(picture), pixel(picture, 18, 13)]).to eq([[255] * 4, [255, 0, 0, 255]])
+  end
+
+  it "keeps the colors of a material within their range" do
+    odd = ->(factor, **options) { pixel(draw(square(material: Riggle::Material.new(base_color_factor: factor, unlit: true, **options)), linear_colors: false)) }
+    expect(odd.call([-0.5, 7, 1, 1])).to eq([0, 255, 255, 255])
+    expect(odd.call([0, 1, 0], alpha_mode: "BLEND")).to eq([0, 255, 0, 255])
+    expect(odd.call(nil, alpha_mode: "BLEND")).to eq([255] * 4)
+    expect(odd.call([0, 0, 0, 1], emissive: [-3, 9, 0.2])).to eq([0, 255, 51, 255])
+    # An empty normal is the same as a full light.
+    gray = square(material: Riggle::Material.new(base_color_factor: [0.4, 0.4, 0.4, 1])).first.tap { |primitive| primitive.normals = [Riggle::Vec3.new(x: 0, y: 0, z: 0)] * 4 }
+    expect(pixel(draw([gray], linear_colors: false))).to eq([102, 102, 102, 255])
+    # The colors of the vertices make a material translucent.
+    glass = square(material: Riggle::Material.new(alpha_mode: "BLEND", unlit: true), colors: [[1, 1, 1, 0.4]] * 4)
+    expect(pixel(draw(glass)).last).to eq(102)
+  end
+
+  it "shows what is behind a translucent part of the same primitive" do
+    corners = [0, -1].flat_map { |depth| [[-1, -1, depth], [1, -1, depth], [1, 1, depth], [-1, 1, depth]] }
+    glass = Riggle.mesh(corners, [[0, 1, 2, 3], [4, 5, 6, 7]], material: material(base_color_factor: [1, 1, 1, 0.5])).world_primitives
+    expect(pixel(draw(glass)).last).to be_within(1).of(191)
+  end
+
+  it "draws a shape without texture coordinates in its color" do
+    red = material(base_color_texture: picture_of([[255, 0, 0, 255]]), emissive_texture: picture_of([[255, 0, 0, 255]]), emissive: [0.1, 0, 0])
+    bare = square(material: red)
+    painted = square(depth: -5, size: 0.1, material: red, uvs: [[0, 0]] * 4)
+    expect(pixel(draw(bare + painted))).to eq([255] * 4)
+  end
+
   it "looks from the side that the angles say, with either axis up" do
     # Each side of a box has a color: right, left, top, bottom, front, and back.
     colors = [[1, 0, 0], [0, 1, 1], [0, 1, 0], [1, 0, 1], [0, 0, 1], [1, 1, 0]]
@@ -232,6 +274,7 @@ RSpec.describe "Riggle::Preview" do
     red = ->(row) { (3..23).select { |x| pixel(picture, x, row) == [255, 0, 0, 255] } }
     expect([6, 13, 20].map(&red)).to match([[be_within(1).of(20)], [be_within(1).of(13)], [be_within(1).of(6)]])
     expect(pixel(picture, 13, 8)).to eq([255] * 4)
+    expect(draw(square(material: material), edges: ink, turn: 180).each_packed_pixel.count(0xffff0000)).to be_within(4).of(picture.each_packed_pixel.count(0xffff0000))
     covered = square(material: material) + square(depth: -1, size: 0.5)
     expect(pixel(draw(covered, edges: ink), 13, 8)).to eq([255] * 4)
     expect(draw(covered, edges: ink).each_packed_pixel.count(0xffff0000)).to be_within(4).of(picture.each_packed_pixel.count(0xffff0000))

@@ -71,7 +71,7 @@ RSpec.describe "Meshopt" do
 
   it "decodes attributes of any size and number" do
     random = Random.new(5)
-    [[1, 4], [15, 4], [16, 8], [17, 12], [256, 4], [257, 4], [300, 32], [130, 64], [40, 256], [0, 4]].each do |count, stride|
+    [[1, 4], [15, 4], [16, 8], [17, 12], [256, 4], [257, 4], [300, 32], [130, 64], [40, 256], [500, 36], [0, 4]].each do |count, stride|
       # Some columns hardly change, and others are random.
       spread = Array.new(stride) { [0, 1, 2, 5, 20, 255].sample(random: random) }
       element = Array.new(stride) { random.rand(256) }
@@ -108,6 +108,11 @@ RSpec.describe "Meshopt" do
     data = ->(length) { [0xd1, *body.first(length), 0, 0, 0, 0].pack("C*") }
     expect(decode(data.call(6), mode: "INDICES", count: 6, stride: 2).unpack("S<*")).to eq(small)
     expect(decode(data.call(6), mode: "INDICES", count: 6, stride: 4).unpack("L<*")).to eq(small)
+    # Differences up to 2**30 fit, and take five bytes.
+    far = [(1 << 30) - 1, 1, 1 << 29, 0]
+    codes = [0, *far].each_cons(2).flat_map { |before, now| varint(zigzag(now - before, 32) << 1) }
+    expect(codes.length).to eq(20)
+    expect(decode([0xd1, *codes, 0, 0, 0, 0].pack("C*"), mode: "INDICES", count: 4, stride: 4).unpack("L<*")).to eq(far)
     expect { decode(data.call(6), mode: "INDICES", count: 5, stride: 4) }.to raise_error(ArgumentError, "meshopt data is longer than its count")
     expect { decode(data.call(6), mode: "INDICES", count: 7, stride: 4) }.to raise_error(ArgumentError, "meshopt data is truncated")
     expect { decode([0xd1, *[128] * 5, 0, 0, 0, 0, 0].pack("C*"), mode: "INDICES", count: 1, stride: 4) }.to raise_error(ArgumentError, "meshopt data holds an invalid number")
@@ -195,6 +200,43 @@ RSpec.describe "Meshopt" do
     expect { decode([0xe1, 0xf0, 0, *[0] * 16].pack("C*"), mode: "TRIANGLES", count: 3, stride: 2) }.to raise_error(ArgumentError, "meshopt data is longer than its count")
   end
 
+  it "decodes every code of a triangle" do
+    table = [0, 0x76, 0x12, 0x21, *[0] * 12]
+    run = ->(codes, *rest) { decode([0xe1, *codes, *rest, *table].pack("C*"), mode: "TRIANGLES", count: codes.length * 3, stride: 4).unpack("L<*").each_slice(3).to_a }
+    # 0xf0 takes three new vertices. The high half of the others names an edge: the newest is 0.
+    expect(run.call([0xf0, 0x00])).to eq([[0, 1, 2], [0, 2, 3]])
+    # 13 and 14 go one down and up from the last index that is written out, which 15 does.
+    expect(run.call([0xf0, 0x0f, 0x0d, 0x0d, 0x0e], *varint(zigzag(50, 32))).map(&:last)).to eq([2, 50, 49, 48, 49])
+    expect(run.call([0xf0, 0x0d, 0x0e, 0x0e]).map(&:last)).to eq([2, 0xffffffff, 0, 1])
+    # 1 to 12 name a vertex. Those that 13, 14, and 15 bring count as new ones, and those that are named do not.
+    long = [0xf0, *[0x00] * 12]
+    expect((1..12).map { |back| run.call([*long, back]).last.last }).to eq((2..13).map { |back| 15 - back })
+    expect(run.call([*long, 0x0c, 0x0c]).last(2).map(&:last)).to eq([2, 2])
+    expect(run.call([0xf0, 0x0f, 0x0d, 0x0e, 0x01, 0x02, 0x03], *varint(zigzag(50, 32))).map(&:last)).to eq([2, 50, 49, 50, 49, 50, 2])
+    # 0xfd reads its pair from the table, and 0xfe from the data, where 0 starts the new vertices again.
+    table[13] = 0
+    expect(run.call([0xf0, 0xfd])).to eq([[0, 1, 2], [3, 4, 5]])
+    expect(run.call([0xf0, 0xfe], 0)).to eq([[0, 1, 2], [0, 1, 2]])
+    expect(run.call([0xf0, 0xf2, 0xf3])).to eq([[0, 1, 2], [3, 2, 1], [4, 2, 3]])
+    expect(run.call([0xf0, 0xff], 0xf0, *varint(zigzag(9, 32)), *varint(zigzag(-2, 32)))).to eq([[0, 1, 2], [9, 7, 3]])
+  end
+
+  it "keeps the exact numbers of the filters" do
+    decoded = ->(values, code, filter, back = code) { bytes = values.pack(code).bytes; Riggle::Meshopt.decode(encode(0, [bytes], bytes.length), mode: "ATTRIBUTES", count: 1, stride: bytes.length, filter: filter).unpack(back) }
+    expect([[127, 0], [0, 127], [-127, 0], [0, 0]].map { |x, y| decoded.call([x, y, 127, 9], "c4", "OCTAHEDRAL") }).to eq([[127, 0, 0, 9], [0, 127, 0, 9], [-127, 0, 0, 9], [0, 0, 127, 9]])
+    # A one of zero counts as 1.
+    expect(decoded.call([0, 0, 0, 9], "c4", "OCTAHEDRAL")).to eq([0, 0, 127, 9])
+    expect(decoded.call([1, 0, 0, 9], "s<4", "OCTAHEDRAL")).to eq([32_767, 0, 0, 9])
+    # Without the others, the largest component is 1, and rounding does not make it less than 0.
+    expect((0..3).map { |place| decoded.call([0, 0, 0, 1020 | place], "s<4", "QUATERNION") }).to eq((0..3).map { |place| ([32_767, 0, 0, 0]).rotate(-place) })
+    expect(decoded.call([1023, 1023, 1023, 1020], "s<4", "QUATERNION")).to eq([0, 23_170, 23_170, 23_170])
+    # The highest bit of the alpha tells how many bits the channels have.
+    { [0x1f, 0, 0, 0x1f] => [255, 255, 255, 255], [10, 0, 0, 0x10] => [82, 82, 82, 0], [10, 3, 2, 0x18] => [90, 99, 41, 132], [200, 0, 0, 0xff] => [200, 200, 200, 255], [1, 0, 0, 0] => [255, 255, 255, 0] }.each do |stored, wanted|
+      expect(decoded.call(stored, "C4", "COLOR")).to eq(wanted)
+    end
+    expect(decoded.call([0x8000, 0, 0, 0xffff], "S<4", "COLOR")).to eq([0x8000, 0x8000, 0x8000, 0xffff])
+  end
+
   it "undoes the filters" do
     filtered = ->(values, code, filter) { elements = values.map { |value| value.pack(code).bytes }; Riggle::Meshopt.decode(encode(0, elements, elements.first.length), mode: "ATTRIBUTES", count: values.length, stride: elements.first.length, filter: filter) }
     # An octahedron is a sphere that is folded onto a square. The third number says what one is.
@@ -251,6 +293,10 @@ RSpec.describe "Meshopt" do
     end
     { valid.sub(/\A./n, "\xa2".b) => "invalid meshopt vertex data", valid[0, 32] => "meshopt data is truncated", valid[0, 34] => "meshopt data is truncated", "#{valid}\0".b => "meshopt data is longer than its count" }.each do |data, message|
       expect { decode(data, **options) }.to raise_error(ArgumentError, message)
+    end
+    # The table and the first element stand at the end of the data, and belong to no other part.
+    [["INDICES", [0xd1, 0, 0, 0]], ["TRIANGLES", [0xe1, *[0] * 15]], ["TRIANGLES", [0xe1, *[0] * 16], 9]].each do |mode, bytes, count = 0|
+      expect { decode(bytes.pack("C*"), mode: mode, count: count, stride: 4) }.to raise_error(ArgumentError, "meshopt data is truncated")
     end
     expect { decode(encode(1, [[1, 2, 3, 4]] * 3, 4)[0..-2] + "\x03", **options) }.to raise_error(ArgumentError, "invalid meshopt channel mode")
   end

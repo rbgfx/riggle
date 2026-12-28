@@ -1146,7 +1146,7 @@ RSpec.describe Riggle do
   it "decodes the normal map of a glTF material when it is read" do
     Dir.mktmpdir do |directory|
       path = File.join(directory, "relief.gltf")
-      Tessel::Image.new(1, 1, fill: "#8080ff").write(File.join(directory, "relief.png"))
+      File.binwrite(File.join(directory, "relief.png"), Tessel::PNG.encode(Tessel::Image.new(1, 1, fill: "#8080ff"), level: 0))
       File.binwrite(File.join(directory, "relief.webp"), "RIFF1234WEBP")
       File.write(path, JSON.generate("asset" => { "version" => "2.0" }, "images" => [{ "uri" => "relief.png" }, { "uri" => "relief.webp" }],
                                      "textures" => [{ "source" => 0 }, { "source" => 1 }],
@@ -1156,6 +1156,10 @@ RSpec.describe Riggle do
       expect(relief.normal_texture.inspect.length).to be < 1000
       # The file goes into a GLB as it is.
       expect(relief.normal_texture.encoded).to eq(File.binread(File.join(directory, "relief.png")))
+      dotted = Riggle::Primitive.new(positions: [Riggle::Vec3.new(x: 0, y: 0, z: 0)], mode: :points, material: relief)
+      copy = File.join(directory, "copy.glb")
+      Riggle::GLB.write(copy, [dotted])
+      expect(File.binread(copy)).to include(relief.normal_texture.encoded)
       expect([relief.normal_texture.image[0, 0], relief.normal_scale]).to eq([[128, 128, 255, 255], 0.5])
       expect { expect(unknown.normal_texture.image).to be_nil }.to output(/skipped an image.*relief\.webp/).to_stderr
       expect([unknown.normal_scale, plain.normal_texture, plain.normal_scale]).to eq([1.0, nil, nil])
