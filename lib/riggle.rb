@@ -5,7 +5,10 @@ require "json"
 require_relative "riggle/version"
 
 module Riggle
-  class Error < StandardError; end
+  class Error < StandardError
+    # These errors are kinds of ArgumentError, and `rescue Error` catches them too.
+    def self.===(error) = super || (equal?(Error) && UnsupportedError === error)
+  end
   class UnsupportedError < ArgumentError; end
 
   # The new of a Struct with keyword_init builds a hash, which takes three times as long. Models have

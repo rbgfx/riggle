@@ -3,6 +3,18 @@
 require "pp"
 
 RSpec.describe Riggle do
+  it "catches all of its errors by their base class" do
+    [Riggle::UnsupportedError].each do |kind|
+      caught = begin
+        raise kind, "message"
+      rescue Riggle::Error => error
+        error
+      end
+      expect(caught).to be_a(kind).and be_a(ArgumentError)
+    end
+    expect(Riggle::Error === ArgumentError.new).to be(false)
+  end
+
   it "reads and writes models inside of a Ractor", if: defined?(Ractor) && Ractor.method_defined?(:value) do
     script = <<~RUBY
       Warning[:experimental] = false

@@ -7,6 +7,7 @@
 - Simplify models in about 20% less time.
 - Read and write models inside of a `Ractor`.
 - Draw a model from the front, from above, from the right, and at an angle in one picture with `riggle render --views`.
+- Catch `Riggle::UnsupportedError` with `rescue Riggle::Error` too. It is still a kind of `ArgumentError`.
 
 ## [0.9.0] - 2026-12-28
 
