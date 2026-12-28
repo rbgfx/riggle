@@ -265,10 +265,10 @@ begin
       render(*ARGV, **options)
     end
   else
-    warn USAGE
+    $stderr.puts USAGE
     exit 2
   end
 rescue ArgumentError, SystemCallError, OptionParser::ParseError => e
-  warn "riggle: #{e.message.sub(/ @ \w+(?= - )/, "")}"
+  $stderr.puts "riggle: #{e.message.sub(/ @ \w+(?= - )/, "")}"
   exit 1
 end
