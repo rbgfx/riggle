@@ -167,4 +167,147 @@ RSpec.describe "Simplifying models" do
     last = Riggle.mesh(points, faces).simplify(1)
     expect([last.world_primitives.first.indices.length / 3, last.open_edges]).to eq([4, 0])
   end
+
+  it "gives back the same model when nothing has to go" do
+    corners = [vector(0.0, 0.0, 0.0), vector(1.0, 0.0, 0.0), vector(0.0, 1.0, 0.0), vector(1.0, 1.0, 0.0)]
+    model = Riggle::Primitive.new(positions: corners, indices: [0, 1, 2, 1, 3, 2, 0, 1, 1])
+    expect(scene(model).simplify(3).meshes.first.primitives.first.indices).to eq(model.indices)
+    # Without the triangle that is only a line, two are left.
+    expect(scene(model).simplify(2).meshes.first.primitives.first.indices).to eq([0, 1, 2, 1, 3, 2])
+  end
+
+  it "leaves out triangles without an area, and what is less than a triangle" do
+    corners = [[0, 0, 0], [4, 0, 0], [4, 4, 0], [0, 4, 0], [2, 0, 0]].map { |corner| vector(*corner.map(&:to_f)) }
+    { [0, 1, 0] => [0, 1, 2, 0, 2, 3], [2, 1, 1] => [0, 1, 2, 0, 2, 3] }.each do |line, wanted|
+      small = scene(Riggle::Primitive.new(positions: corners.first(4), indices: [0, 1, 2, 0, 2, 3, *line])).simplify(2).meshes.first.primitives.first
+      expect(small.indices.map { |index| small.positions[index] }).to eq(wanted.map { |index| corners[index] })
+    end
+    # A triangle whose corners lie on one line has no plane.
+    small = scene(Riggle::Primitive.new(positions: corners, indices: [0, 4, 1, 0, 1, 2, 0, 2, 3])).simplify(2).meshes.first.primitives.first
+    expect(small.positions.map(&:to_a).flatten).to all(be_finite)
+    loose = scene(Riggle::Primitive.new(positions: corners.values_at(0, 1, 2, 0, 2, 3, 1)))
+    expect(loose.simplify(1).world_primitives.first.indices.length).to eq(3)
+    expect(scene(Riggle::Primitive.new(positions: [vector(1.0, 2.0, 3.0)] * 6)).simplify(1).world_primitives).to eq([])
+  end
+
+  it "ends where no point can move" do
+    # Every edge has two triangles that face the same side.
+    double = Riggle.mesh([[0, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 1, 2], [0, 1, 2]])
+    expect(simplified(double, 1).first.indices.length).to eq(6)
+    # The small closed shapes would be the cheapest to change, but none can lose a triangle.
+    points, faces = [], []
+    12.times do |index|
+      faces.concat([[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]].map { |corners| corners.map { |corner| corner + points.length } })
+      points.concat([[0, 0, 0], [0.01, 0, 0], [0, 0.01, 0], [0, 0, 0.01]].map { |x, y, z| [x + index, y, z] })
+    end
+    faces.concat([[0, 2, 4], [2, 1, 4], [1, 3, 4], [3, 0, 4], [2, 0, 5], [1, 2, 5], [3, 1, 5], [0, 3, 5]].map { |corners| corners.map { |corner| corner + points.length } })
+    points.concat([[2, 5, 0], [-2, 5, 0], [0, 7, 0], [0, 3, 0], [0, 5, 2], [0, 5, -2]])
+    expect(simplified(Riggle.mesh(points, faces), 54).first.indices.length / 3).to eq(54)
+  end
+
+  # How often each edge is used, from the first point to the second.
+  def edges(primitive)
+    triangles(primitive).flat_map { |corners| corners.zip(corners.rotate) }.tally
+  end
+
+  it "keeps a ring a ring, without edges that three triangles share" do
+    points = (0...16).to_a.product((0...10).to_a).map { |around, along| turn, tilt = around * Math::PI / 8, along * Math::PI / 5; [(3 + Math.cos(tilt)) * Math.cos(turn), (3 + Math.cos(tilt)) * Math.sin(turn), Math.sin(tilt)] }
+    faces = (0...16).to_a.product((0...10).to_a).map { |around, along| [[0, 0], [1, 0], [1, 1], [0, 1]].map { |a, b| (around + a) % 16 * 10 + (along + b) % 10 } }
+    [200, 80, 40, 1].each do |count|
+      small = simplified(Riggle.mesh(points, faces), count).first
+      used = edges(small)
+      expect(used.values.uniq).to eq([1])
+      expect(used.keys).to match_array(used.keys.map(&:reverse))
+      expect(small.positions.length - used.length / 2 + small.indices.length / 3).to eq(0), count.to_s
+    end
+  end
+
+  it "never moves the outline of an open shape inside" do
+    random = Random.new(5)
+    8.times do
+      points, faces = grid(9, 8) { random.rand(-1.5..1.5) }
+      outline = points.select { |column, row,| [0, 9].include?(column) || [0, 8].include?(row) }.map { |point| point.map(&:to_f) }
+      [80, 40, 20, 8, 2].each do |count|
+        used = edges(simplified(Riggle.mesh(points, faces), count).first)
+        expect(used.values.uniq).to eq([1])
+        open = used.keys.reject { |edge| used.key?(edge.reverse) }
+        expect(open.flatten(1) - outline).to eq([])
+        expect(open.length).to be >= 3
+      end
+    end
+  end
+
+  # A grid whose parts to the left and to the right of a line have their own places in the texture.
+  def patches(height, right)
+    points, faces = grid(8, 6, &height)
+    places, positions, uvs = {}, [], []
+    indices = faces.flat_map do |corners|
+      apart = corners.sum { |corner| points[corner][0] } > 12
+      corners.map do |corner|
+        place = [points[corner][0].to_f, points[corner][1].to_f]
+        place = right.call(*place) if apart
+        places[[corner, place]] ||= begin
+          positions << vector(*points[corner].map(&:to_f))
+          uvs << Riggle::Vec2.new(x: place[0], y: place[1])
+          positions.length - 1
+        end
+      end
+    end
+    scene(Riggle::Primitive.new(positions: positions, uvs: uvs, indices: indices))
+  end
+
+  it "does not mix the two sides of an edge in a texture" do
+    random = Random.new(6)
+    8.times do
+      model = patches(->(_, _) { random.rand(-0.8..0.8) }, ->(column, row) { [column + 100, row] })
+      whole = model.world_primitives.first
+      known = whole.positions.map(&:to_a).zip(whole.uvs.map(&:to_a))
+      [60, 30, 12, 1].each do |count|
+        small = simplified(model, count).first
+        expect(small.positions.map(&:to_a).zip(small.uvs.map(&:to_a)) - known).to eq([])
+        expect(small.indices.each_slice(3).map { |corners| corners.map { |corner| small.uvs[corner].x >= 100 }.uniq.length }.uniq).to eq([1])
+      end
+    end
+
+    # Here the two sides meet at one point of the line, and a flat shape keeps its area in the texture.
+    model = patches(->(_, _) { 0 }, ->(column, row) { [column + (4 - row) / 2, row] })
+    [40, 16, 8].each do |count|
+      small = simplified(model, count).first
+      expect(small.indices.length / 3).to be <= count
+      expect(small.indices.each_slice(3).sum { |corners| cross(*corners.map { |corner| [*small.uvs[corner].to_a, 0] }.then { |a, b, c| [subtract(b, a), subtract(c, a)] })[2].abs } / 2).to be_within(1e-9).of(48)
+    end
+  end
+
+  it "keeps hard edges hard, and gives new normals only to triangles that each have one" do
+    # The sides of a box, with a grid of points on each and normals that differ only at the edges.
+    positions, normals, indices = [], [], []
+    [[0, 1, 2], [1, 2, 0], [2, 0, 1]].product([0, 4]) do |(across, up, through), depth|
+      points, faces = grid(4, 4) { depth }
+      faces = faces.map(&:reverse) if depth.zero?
+      indices.concat(faces.flatten.map { |corner| corner + positions.length })
+      points.each do |point|
+        place = [0, 0, 0].tap { |all| all[across], all[up], all[through] = point }
+        positions << vector(*place.map(&:to_f))
+        normals << vector(*[0.0, 0.0, 0.0].tap { |all| all[through] = depth.zero? ? -1.0 : 1.0 })
+      end
+    end
+    shape = Riggle::Primitive.new(positions: positions, normals: normals, uvs: positions.map { Riggle::Vec2.new(x: 0.0, y: 0.0) }, indices: indices)
+    small = scene(shape).simplify(12).meshes.first.primitives.first
+    expect(small.indices.length / 3).to eq(12)
+    small.indices.each_slice(3) do |corners|
+      a, b, c = corners.map { |corner| small.positions[corner].to_a }
+      side = cross(subtract(b, a), subtract(c, a))
+      length = Math.sqrt(dot(side, side))
+      expect(corners.map { |corner| small.normals[corner].to_a }).to all(eq(side.map { |value| value / length }))
+    end
+
+    # One vertex with a normal of its own is enough to keep all normals.
+    points, faces = grid(4, 4) { 0 }
+    tilted = vector(0.6, 0.0, 0.8)
+    normals = points.map { |x, y,| x.zero? && y.zero? ? tilted : vector(0.0, 0.0, 1.0) }
+    flat = Riggle::Primitive.new(positions: points.map { |point| vector(*point.map(&:to_f)) }, normals: normals, indices: faces.flatten)
+    expect(scene(flat).simplify(2).meshes.first.primitives.first.normals).to include(tilted)
+    loose = Riggle::Primitive.new(positions: flat.positions.values_at(*faces.flatten), normals: normals.values_at(*faces.flatten))
+    expect(scene(loose).simplify(2).meshes.first.primitives.first.normals).to include(tilted)
+  end
 end

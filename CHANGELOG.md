@@ -12,6 +12,7 @@
 - Turn a model in `riggle view` with 20 to 30% less computing time for each picture. Its normals and vertices are prepared only once.
 - Share the weights of a skin also when they are whole numbers. Vertices with weights such as 1 and 3 moved to the origin.
 - Draw and shade primitives without indices, which raised a `NoMethodError`.
+- Smear the picture less where a cut in the texture ends, in `Scene#simplify` and `riggle convert --triangles`.
 
 ## [0.9.0] - 2026-12-28
 

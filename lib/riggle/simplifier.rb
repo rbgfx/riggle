@@ -308,7 +308,11 @@ module Riggle
         corners = {}
         shared.each do |index|
           face = @faces[index]
-          corners[face[face.index(point) + 3]] = face[face.index(goal) + 3]
+          from, to = face[face.index(point) + 3], face[face.index(goal) + 3]
+          # Where a cut in the texture ends, one corner would have to move to two places.
+          return false unless same?(corners.fetch(from, to), to)
+
+          corners[from] = to
         end
         moves = rest.map do |index|
           face = @faces[index]
