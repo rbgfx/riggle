@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.10.0] - 2026-12-30
 
 - Print errors of the command also with `RUBYOPT=-W0`, which turns warnings off.
 - Write fewer vertices for flat parts in `Scene#simplify` and `riggle convert --triangles`.
