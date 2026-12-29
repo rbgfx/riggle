@@ -1885,6 +1885,8 @@ RSpec.describe Riggle do
       riggle("convert", "tent.obj", "tent.3mf", "--scale", "10")
       expect(Riggle.load("tent.3mf").bounds.max.to_a).to eq(Riggle.load("tent.obj").bounds.max.to_a.map { |value| value * 10 })
       expect(riggle("info", "tent.3mf").first).to include("triangles")
+      pictures = [%w[tent.3mf a.png], %w[tent.3mf z.png --up z], %w[tent.3mf y.png --up y]].map { |arguments| riggle("render", *arguments, "--size", "60x40").then { File.binread(arguments[1]) } }
+      expect([pictures[0] == pictures[1], pictures[0] == pictures[2]]).to eq([true, false])
       riggle("convert", "move.gltf", "move.stl", "--clip", "fall", "--time", "2")
       expect(Riggle.load("move.stl").bounds.min.to_a).to eq([0.0, 4.0, 0.0])
     end
