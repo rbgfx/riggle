@@ -4,6 +4,7 @@
 
 - Load 3MF files, the format of programs for 3D printers, with their parts, colors, textures, and units.
 - Write any model in its current pose with its colors as a 3MF file with `Scene#write_3mf` or `riggle convert model.glb model.3mf`.
+- Keep the look of colors when a model changes its format. glTF files hold linear colors, unlike the other formats, so a PLY scan or an OBJ model got too bright as a GLB file, and a glTF model too dark as a PLY or OBJ file.
 
 ## [0.10.0] - 2026-12-30
 

@@ -247,7 +247,8 @@ Riggle.load("figure.glb").write_ply("figure.ply")
 3MF is the newer format of programs for 3D printers. Riggle reads the objects on the build
 plate with their parts, colors, and textures, also from projects of Bambu Studio and
 PrusaSlicer, whose colors for the printer it does not know. All lengths become
-millimeters. Beam lattices and slices are ignored. Each object is a node:
+millimeters. Beam lattices and slices are ignored, and of several textures on top of each
+other only the last one shows. Each object is a node:
 
 ~~~ruby
 plate = Riggle.load("plate.3mf")
@@ -262,6 +263,10 @@ slicers see a closed shape. The numbers count as millimeters:
 ~~~ruby
 Riggle.load("figure.glb").write_3mf("figure.3mf")
 ~~~
+
+The colors of glTF files are linear, and those of all other files are colors of a screen.
+All methods that write files convert them, so a model looks the same afterwards.
+`scene.linear_colors` tells which of the two a loaded model has.
 
 `write_glb` keeps the materials and textures too, in one file that browsers, Blender, and
 game engines open. Use it to put an OBJ model or a scan on a web page, or to save one

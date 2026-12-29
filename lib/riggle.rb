@@ -166,7 +166,8 @@ module Riggle
     def initialize(bytes, name) = (@bytes, @name = bytes, name)
 
     def decode
-      Riggle.decode_image(bytes, nil)
+      require "tessel"
+      Riggle.decode_image(@bytes, nil)
     rescue Tessel::UnsupportedError
       warn "Riggle: skipped an image that Tessel cannot decode: #{@name}"
     end
@@ -585,6 +586,40 @@ module Riggle
     private_class_method :quaternion_dot
   end
 
+  # glTF files hold linear colors, which grow with the light. The other formats hold colors as screens show them.
+  module ColorSpace
+    module_function
+
+    # Converts the colors of primitives, whose space is unknown when `linear` is nil.
+    def match(primitives, linear, wanted)
+      return primitives if linear.nil? || linear == wanted
+
+      materials = Hash.new { |known, material| known[material] = material && convert(material, wanted) }.compare_by_identity
+      primitives.map do |primitive|
+        primitive.dup.tap do |copy|
+          copy.material = materials[primitive.material]
+          copy.colors = primitive.colors&.map { |color| color && Color.new(r: curve(color.r, wanted), g: curve(color.g, wanted), b: curve(color.b, wanted), a: color.a) }
+        end
+      end
+    end
+
+    # Emission stays, because all formats give it as an amount of light, often far above 1.
+    def convert(material, wanted)
+      material.dup.tap do |copy|
+        copy.base_color_factor = material.base_color_factor&.then { |red, green, blue, *alpha| [*[red, green, blue].map { |value| curve(value, wanted) }, *alpha] }
+      end
+    end
+    private_class_method :convert
+
+    # The curve of sRGB, or its inverse.
+    def curve(value, linear)
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055)**2.4 if linear
+
+      value <= 0.0031308 ? value * 12.92 : 1.055 * value**(1 / 2.4) - 0.055
+    end
+    private_class_method :curve
+  end
+
   class Scene
     # The values of a node that a file or a builder leaves open.
     REST = { translation: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1], weights: nil }.each_value(&:freeze).freeze
@@ -592,7 +627,10 @@ module Riggle
 
     attr_reader :meshes, :nodes, :materials, :animations, :skins, :scenes, :default_scene
 
-    def initialize(meshes: [], nodes: [], materials: [], animations: [], skins: [], scenes: [], default_scene: scenes.first)
+    # Whether the colors are linear, as in glTF files, or as screens show them, as in all other files. Unknown when nil.
+    attr_reader :linear_colors
+
+    def initialize(meshes: [], nodes: [], materials: [], animations: [], skins: [], scenes: [], default_scene: scenes.first, linear_colors: nil)
       @meshes = meshes
       @nodes = nodes
       @materials = materials
@@ -600,6 +638,7 @@ module Riggle
       @skins = skins
       @scenes = scenes
       @default_scene = default_scene
+      @linear_colors = linear_colors
       @rest = nodes.map { |node| REST.keys.to_h { |path| [path, node[path].dup] } }
     end
 
@@ -658,7 +697,7 @@ module Riggle
     # Returns a scene with at most this number of triangles in the current pose, or as few as the shape allows.
     # It keeps the materials, texture coordinates, and colors, but no nodes or animations.
     def simplify(triangles, sub_scene = default_scene)
-      Scene.new(meshes: [Mesh.new(primitives: Simplifier.simplify(world_primitives(sub_scene), triangles))], materials: materials)
+      Scene.new(meshes: [Mesh.new(primitives: Simplifier.simplify(world_primitives(sub_scene), triangles))], materials: materials, linear_colors: linear_colors)
     end
 
     # Counts the edges of triangles without a neighbor on the other side, in the current pose. A solid for a 3D printer
@@ -696,16 +735,16 @@ module Riggle
     def write_stl(path) = STL.write(path, world_primitives)
 
     # Writes the triangles and points in world space, in the current pose, with their colors as a binary PLY file.
-    def write_ply(path) = PLY.write(path, world_primitives)
+    def write_ply(path) = PLY.write(path, ColorSpace.match(world_primitives, linear_colors, false))
 
     # Writes the triangles in world space, in the current pose, with their colors as a 3MF file, whose unit is a millimeter.
-    def write_3mf(path) = ThreeMF.write(path, world_primitives)
+    def write_3mf(path) = ThreeMF.write(path, ColorSpace.match(world_primitives, linear_colors, false))
 
     # Writes everything in world space, in the current pose, as an OBJ file beside an MTL file and the images of its materials.
-    def write_obj(path) = OBJ.write(path, world_primitives)
+    def write_obj(path) = OBJ.write(path, ColorSpace.match(world_primitives, linear_colors, false))
 
     # Writes everything in world space, in the current pose, with materials and textures as a GLB file.
-    def write_glb(path) = GLB.write(path, world_primitives)
+    def write_glb(path) = GLB.write(path, ColorSpace.match(world_primitives, linear_colors, true))
 
     def world_matrix(node)
       if node.is_a?(Integer)
@@ -976,7 +1015,7 @@ module Riggle
         primitive.normals = group[:vertices].keys.map { |key| smooth[key[0]] } if (normals == :smooth && primitive.normals.nil?) || normals == :force_smooth
         normals == :flat ? Normals.flat(primitive, group[:faces]) : primitive
       end
-      Scene.new(meshes: [Mesh.new(name: File.basename(path), primitives: primitives)], materials: materials.values)
+      Scene.new(meshes: [Mesh.new(name: File.basename(path), primitives: primitives)], materials: materials.values, linear_colors: false)
     end
 
     def parse_vertex(token, position_count, uv_count, normal_count)
@@ -1349,7 +1388,7 @@ module Riggle
         SubScene.new(name: scene["name"], nodes: scene.fetch("nodes", []).each { |index| reference.call(nodes, index, "node") })
       end
       default_scene = json.key?("scene") ? reference.call(scenes, json["scene"], "scene") : scenes.first
-      Scene.new(meshes: meshes, nodes: nodes, materials: materials, animations: animations, skins: skins, scenes: scenes, default_scene: default_scene)
+      Scene.new(meshes: meshes, nodes: nodes, materials: materials, animations: animations, skins: skins, scenes: scenes, default_scene: default_scene, linear_colors: true)
     rescue JSON::ParserError => e
       raise ArgumentError, "invalid glTF JSON: #{e.message}"
     rescue KeyError => e

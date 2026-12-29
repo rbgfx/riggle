@@ -38,7 +38,7 @@ module Riggle
       end
       finish(primitive, elements)
       Normals.shade([primitive], normals)
-      Scene.new(meshes: [Mesh.new(name: File.basename(path), primitives: [primitive])])
+      Scene.new(meshes: [Mesh.new(name: File.basename(path), primitives: [primitive])], linear_colors: false)
     end
 
     # Writes the triangles and the points of the primitives as a binary file. A property that a vertex lacks is left out.

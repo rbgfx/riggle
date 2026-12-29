@@ -261,7 +261,7 @@ begin
         end
       end
     end
-    puts writer.write(output, primitives)
+    puts writer.write(output, Riggle::ColorSpace.match(primitives, scene.linear_colors, writer == Riggle::GLB))
   when "render", "view"
     options = { clip: nil, time: nil }
     options[:terminal] = false if command == "view"

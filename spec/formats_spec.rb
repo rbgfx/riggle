@@ -478,6 +478,40 @@ RSpec.describe "Model files" do
     end
   end
 
+  describe "colors" do
+    # The byte 188 of a screen is half of the light: ((188 / 255 + 0.055) / 1.055) ** 2.4 = 0.503.
+    let(:scan) { load("scan.ply", "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nproperty uchar alpha\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n0 0 0 188 0 255 128\n1 0 0 10 10 10 255\n0 1 0 255 255 255 255\n3 0 1 2\n") }
+
+    def seen(scene) = scene.world_primitives.first.colors.map { |color| color.to_a.map { |value| (value * 255).round } }
+
+    it "makes the colors of a scan linear in a GLB file, and the other way round" do
+      scan.write_glb("scan.glb")
+      linear = Riggle.load("scan.glb")
+      expect([scan.linear_colors, linear.linear_colors]).to eq([false, true])
+      expect(linear.world_primitives.first.colors.map(&:to_a)).to match([
+        [be_within(0.001).of(0.5029), 0, 1, be_within(0.003).of(0.5)], [be_within(1e-5).of(10 / 255.0 / 12.92)] * 3 + [1], [1, 1, 1, 1]
+      ])
+      linear.simplify(1).write_ply("back.ply")
+      scan.write_ply("same.ply")
+      %w[back.ply same.ply].each { |name| expect(seen(Riggle.load(name))).to eq(seen(scan)) }
+    end
+
+    it "converts materials, and leaves models without a file as they are" do
+      material = Riggle::Material.new(name: "a", base_color_factor: [0.5, 0, 1, 0.5], emissive: [0.5, 2, 0])
+      shape = Riggle.mesh([[0, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 1, 2]], material: material)
+      expect(shape.linear_colors).to be_nil
+      shape.write_glb("a.glb")
+      model = Riggle.load("a.glb")
+      expect([model.materials.first.base_color_factor, model.materials.first.emissive]).to eq([[0.5, 0, 1, 0.5], [0.5, 2, 0]])
+      model.write_obj("a.obj")
+      look = Riggle.load("a.obj").materials.first
+      # A half is 0.7354 on a screen: 1.055 * 0.5 ** (1 / 2.4) - 0.055.
+      expect(look.base_color_factor).to match([be_within(1e-4).of(0.7354), 0, be_within(1e-9).of(1), 0.5])
+      expect(look.emissive).to eq([0.5, 2, 0])
+      expect(model.materials.first.base_color_factor).to eq([0.5, 0, 1, 0.5])
+    end
+  end
+
   describe "RBGL buffers" do
     before { require "riggle/rbgl" }
 

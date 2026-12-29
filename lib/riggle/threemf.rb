@@ -11,7 +11,21 @@ module Riggle
     MODEL = "http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"
     # A few lines of XML can ask for billions of parts.
     MOST_PARTS = 100_000
-    # What a corner of a triangle looks like.
+    # An image whose transparent parts show the color of the layer below.
+    class LayeredImage < EncodedImage
+      def initialize(bytes, name, color)
+        super(bytes, name)
+        @color = color.map { |value| (value * 255).round }
+      end
+
+      # The file alone does not look like this image.
+      def bytes = nil
+
+      def decode = super&.then { |image| Tessel::Image.new(image.width, image.height, fill: @color).tap { |layered| layered.blit(image, 0, 0) } }
+    end
+    private_constant :LayeredImage
+
+    # What a corner of a triangle looks like. A texture is the path of an image, and maybe the color below it.
     Look = Struct.new(:name, :color, :texture, :uv)
     # Triangles are the numbers of three vertices, and maybe of a group of looks and the places of the corners in it.
     # Components are the path of a file, the number of a shape in it, and a matrix.
@@ -94,12 +108,14 @@ module Riggle
         when "texture2d" then attributes(rest).then { |values| @textures[values["id"]] = values["path"] }
         when "texture2dgroup"
           group(rest)
-          @texture = @textures[attributes(rest)["texid"]]
+          @texture = [@textures[attributes(rest)["texid"]]]
         when "tex2coord" then attributes(rest).then { |values| look(texture: @texture, uv: [number(values["u"]), 1.0 - number(values["v"])]) }
         when "composite" then composite(attributes(rest)["values"].to_s.split.map { |value| number(value) })
         when "multiproperties"
           group(rest)
-          @layers = attributes(rest)["pids"].to_s.split.map { |number| @groups[number] || [] }
+          values = attributes(rest)
+          @layers = values["pids"].to_s.split.map { |number| @groups[number] || [] }
+          @blending = values["blendmethods"].to_s.split
         when "multi" then multiple(attributes(rest)["pindices"].to_s.split.map(&:to_i))
         end
       end
@@ -119,10 +135,21 @@ module Riggle
         look(color: total.positive? ? Array.new(4) { |channel| colors.sum { |share, color| share * color[channel] } / total } : nil)
       end
 
-      # Later layers cover the ones before.
+      # A layer covers the ones before, or multiplies them.
       def multiple(places)
-        looks = @layers.each_with_index.filter_map { |layer, index| layer[places[index] || 0] }
-        look(**Look.members.to_h { |member| [member, looks.filter_map(&member).last] })
+        looks = @layers.each_with_index.map { |layer, index| layer[places[index] || 0] }
+        top = looks.each_with_index.reduce(nil) do |below, (above, index)|
+          next below || above unless below && above
+          if @blending[index - 1] != "multiply"
+            next above unless above.texture
+
+            next Look.new(nil, nil, [above.texture.first, below.color || below.texture&.last], above.uv)
+          end
+
+          color = [below.color, above.color].compact.transpose.map { |values| values.reduce(:*) }
+          Look.new(below.name, (color if color.any?), above.texture || below.texture, above.uv || below.uv)
+        end
+        @group&.push(top || Look.new)
       end
 
       def part(rest)
@@ -184,7 +211,7 @@ module Riggle
         top = root.items.map { |path, number, matrix| add(path, number, size * matrix, []) }
         raise ArgumentError, "the 3MF file has no triangles" if @meshes.empty?
 
-        Scene.new(meshes: @meshes.values, nodes: @nodes, materials: @materials.values, scenes: [SubScene.new(nodes: top)])
+        Scene.new(meshes: @meshes.values, nodes: @nodes, materials: @materials.values, scenes: [SubScene.new(nodes: top)], linear_colors: false)
       end
 
       private
@@ -261,7 +288,14 @@ module Riggle
         @materials[look] ||= Material.new(name: look.name, base_color_factor: look.color || [1.0] * 4, base_color_texture: look.texture && image(look.texture))
       end
 
-      def image(path) = @images[path] ||= TextureRef.new(image: EncodedImage.new(read(path), path))
+      def image(texture)
+        @images[texture] ||= begin
+          path, below = texture
+          raise ArgumentError, "a texture of the 3MF file is missing" unless path
+
+          TextureRef.new(image: below ? LayeredImage.new(read(path), path, below) : EncodedImage.new(read(path), path))
+        end
+      end
     end
     private_constant :Builder
 

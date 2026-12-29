@@ -217,7 +217,8 @@ module Riggle
     attr_reader skins: Array[Skin]
     attr_reader scenes: Array[SubScene]
     attr_reader default_scene: SubScene?
-    def initialize: (?meshes: Array[Mesh], ?nodes: Array[Node], ?materials: Array[Material], ?animations: Array[Animation], ?skins: Array[Skin], ?scenes: Array[SubScene], ?default_scene: SubScene?) -> void
+    attr_reader linear_colors: bool?
+    def initialize: (?meshes: Array[Mesh], ?nodes: Array[Node], ?materials: Array[Material], ?animations: Array[Animation], ?skins: Array[Skin], ?scenes: Array[SubScene], ?default_scene: SubScene?, ?linear_colors: bool?) -> void
 
     def each_mesh: (?SubScene? sub_scene) { (Mesh, Mat4, Node?) -> void } -> void
                  | (?SubScene? sub_scene) -> Enumerator[[Mesh, Mat4, Node?], untyped]

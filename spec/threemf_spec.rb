@@ -91,18 +91,27 @@ RSpec.describe "3MF files" do
       <m:compositematerials id="2" matid="1" matindices="0 1"><m:composite values="3 1"/></m:compositematerials>
       <m:colorgroup id="3"><m:color color="#00FF00"/></m:colorgroup>
       <m:multiproperties id="4" pids="1 3"><m:multi pindices="1 0"/></m:multiproperties>
+      <m:multiproperties id="5" pids="1 2" blendmethods="multiply"><m:multi pindices="1 0"/></m:multiproperties>
     XML
-    colors = [2, 4].map { |group| load(model(single(%(<triangle v1="0" v2="1" v3="2" pid="#{group}" p1="0"/>), resources))).materials.map { |material| [material.name, material.base_color_factor] } }
-    expect(colors).to eq([[[nil, [0.75, 0, 0.25, 1]]], [["b", [0, 1, 0, 1]]]])
+    colors = [2, 4, 5].map { |group| load(model(single(%(<triangle v1="0" v2="1" v3="2" pid="#{group}" p1="0"/>), resources))).materials.map { |material| [material.name, material.base_color_factor] } }
+    expect(colors).to eq([[[nil, [0.75, 0, 0.25, 1]]], [[nil, [0, 1, 0, 1]]], [["b", [0, 0, 0.25, 1]]]])
   end
 
   it "reads textures, whose places count from the bottom" do
     require "tessel"
     Tessel::Image.new(2, 1).tap { |image| image[1, 0] = [255, 0, 0, 255] }.write("dot.png")
-    resources = '<m:texture2d id="1" path="/3D/dot.png" contenttype="image/png"/><m:texture2dgroup id="2" texid="1"><m:tex2coord u="0" v="0"/><m:tex2coord u="1" v="0.25"/><m:tex2coord u="0" v="1"/></m:texture2dgroup>'
+    resources = '<m:texture2d id="1" path="/3D/dot.png" contenttype="image/png"/><m:texture2dgroup id="2" texid="1"><m:tex2coord u="0" v="0"/><m:tex2coord u="1" v="0.25"/><m:tex2coord u="0" v="1"/></m:texture2dgroup><m:colorgroup id="3"><m:color color="#0000FF"/></m:colorgroup>
+                 <m:multiproperties id="4" pids="3 2 2"><m:multi pindices="0 0 1"/><m:multi/><m:multi pindices="0 1 2"/></m:multiproperties>'
     scene = load(model(single('<triangle v1="0" v2="1" v3="2" pid="2" p1="0" p2="1" p3="2"/><triangle v1="0" v2="1" v3="3" pid="2" p1="0" p2="1" p3="2"/>', resources)), { "3D/dot.png" => File.binread("dot.png") })
     part = scene.meshes.first.primitives.first
     expect([part.uvs.map(&:to_a), points(part), part.indices]).to eq([[[0, 1], [1, 0.75], [0, 0], [0, 0]], [[0, 0, 0], [1, 0, 0], [0, 2, 0], [0, 0, 3]], [0, 1, 2, 0, 1, 3]])
+    layered = load(model(single('<triangle v1="0" v2="1" v3="2" pid="4" p1="0" p2="1" p3="2"/>', resources)), { "3D/dot.png" => File.binread("dot.png") })
+    expect(layered.world_primitives.map { |primitive| [primitive.uvs.map(&:to_a), primitive.colors] }).to eq([[[[1, 0.75], [0, 1], [0, 0]], nil]])
+    layered.write_glb("layered.glb")
+    [layered, Riggle.load("layered.glb")].each do |scene|
+      image = scene.materials.first.base_color_texture.image
+      expect([image[0, 0].to_a, image[1, 0].to_a]).to eq([[0, 0, 255, 255], [255, 0, 0, 255]])
+    end
     expect(part.material.base_color_texture.image[1, 0].to_a).to eq([255, 0, 0, 255])
   end
 
