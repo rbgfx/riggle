@@ -180,6 +180,21 @@ RSpec.describe "Moving models" do
     end
   end
 
+  it "takes half turns around any axis into dual quaternions" do
+    # The rows of each turn have only whole numbers, and all but those around x, y, and z have a tie on the diagonal.
+    turns = [[1, 0, 0, 0, -1, 0, 0, 0, -1], [-1, 0, 0, 0, 1, 0, 0, 0, -1], [-1, 0, 0, 0, -1, 0, 0, 0, 1],
+             [0, 1, 0, 1, 0, 0, 0, 0, -1], [0, 0, 1, 0, -1, 0, 1, 0, 0], [-1, 0, 0, 0, 0, 1, 0, 1, 0], [0, -1, 0, -1, 0, 0, 0, 0, -1]]
+    turns.each do |turn|
+      rows = turn.map(&:to_f).each_slice(3).to_a
+      matrix = Riggle::Mat4.new([*rows.flat_map { |row| [*row, 5.0] }, 0.0, 0.0, 0.0, 1.0])
+      primitive = Riggle::Primitive.new(positions: [Riggle::Vec3.new(x: 1.0, y: 2.0, z: 3.0)], joints: [[0, 0, 0, 0]], weights: [[1.0, 0.0, 0.0, 0.0]])
+      skin = Riggle::Skin.new(joints: [0])
+      scene = Riggle::Scene.new(nodes: [Riggle::Node.new(matrix: matrix)])
+      point = Riggle::Skinning.apply(primitive, skin, scene, method: :dqs).first.to_a
+      expect(point.zip(rows.map { |x, y, z| x + 2 * y + 3 * z + 5 }).map { |one, other| (one - other).abs }.max).to be < 1e-9, turn.inspect
+    end
+  end
+
   it "blends turns around different axes with dual quaternions" do
     random = Random.new(4)
     times = ->(a, b) { [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]] }

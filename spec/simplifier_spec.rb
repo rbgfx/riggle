@@ -309,5 +309,36 @@ RSpec.describe "Simplifying models" do
     expect(scene(flat).simplify(2).meshes.first.primitives.first.normals).to include(tilted)
     loose = Riggle::Primitive.new(positions: flat.positions.values_at(*faces.flatten), normals: normals.values_at(*faces.flatten))
     expect(scene(loose).simplify(2).meshes.first.primitives.first.normals).to include(tilted)
+
+    # Triangles without a list of their vertices, each with its own normal.
+    random = Random.new(9)
+    points, faces = grid(6, 6) { random.rand(-0.8..0.8) }
+    corners = faces.flatten.map { |corner| points[corner].map(&:to_f) }
+    normal = ->(a, b, c) { cross(subtract(b, a), subtract(c, a)).then { |side| side.map { |value| value / Math.sqrt(dot(side, side)) } } }
+    normals = corners.each_slice(3).flat_map { |triangle| [vector(*normal.call(*triangle))] * 3 }
+    small = scene(Riggle::Primitive.new(positions: corners.map { |corner| vector(*corner) }, normals: normals)).simplify(30).meshes.first.primitives.first
+    small.indices.each_slice(3) do |triangle|
+      wanted = normal.call(*triangle.map { |corner| small.positions[corner].to_a })
+      triangle.each { |corner| expect(subtract(small.normals[corner].to_a, wanted).map(&:abs).max).to be < 1e-9 }
+    end
+  end
+
+  it "finds the same shape for every order of the axes and of the corners" do
+    random = Random.new(12)
+    points, faces = grid(8, 6) { random.rand(-1.5..1.5) }
+    points = points.map { |point| point.map { |value| value + random.rand(-0.2..0.2) } }
+    uvs = points.map { |x, y,| Riggle::Vec2.new(x: x, y: y) }
+    # The triangles on the right have corners of their own, with other places in the texture.
+    split = faces.map { |corners| corners.sum { |corner| corner % 9 } > 12 ? corners.map { |corner| corner + points.length } : corners }
+    uvs += uvs.map { |uv| Riggle::Vec2.new(x: uv.x + 100, y: uv.y) }
+    shapes = [0, 1, 2].product([0, 1, 2]).map do |axis, start|
+      positions = (points * 2).map { |point| vector(*point.rotate(axis)) }
+      model = scene(Riggle::Primitive.new(positions: positions, uvs: uvs, indices: split.flat_map { |corners| corners.rotate(start) }))
+      [60, 30, 15].map do |count|
+        small = simplified(model, count).first
+        triangles(small).zip(small.indices.each_slice(3)).map { |triangle, corners| triangle.zip(corners).map { |point, corner| [point.rotate(-axis), small.uvs[corner].to_a] }.sort }.sort
+      end
+    end
+    expect(shapes.uniq.length).to eq(1)
   end
 end
