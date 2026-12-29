@@ -698,6 +698,9 @@ module Riggle
     # Writes the triangles and points in world space, in the current pose, with their colors as a binary PLY file.
     def write_ply(path) = PLY.write(path, world_primitives)
 
+    # Writes the triangles in world space, in the current pose, with their colors as a 3MF file, whose unit is a millimeter.
+    def write_3mf(path) = ThreeMF.write(path, world_primitives)
+
     # Writes everything in world space, in the current pose, as an OBJ file beside an MTL file and the images of its materials.
     def write_obj(path) = OBJ.write(path, world_primitives)
 
@@ -1412,7 +1415,7 @@ module Riggle
     def document(path)
       bytes = File.binread(path)
       unless bytes.start_with?("glTF")
-        raise ArgumentError, "#{File.basename(path)} is not an OBJ, glTF, STL, or PLY file" unless bytes.match?(/\A(\xEF\xBB\xBF)?\s*\{/n)
+        raise ArgumentError, "#{File.basename(path)} is not an OBJ, glTF, STL, PLY, or 3MF file" unless bytes.match?(/\A(\xEF\xBB\xBF)?\s*\{/n)
 
         return [parse_json(bytes), nil]
       end
@@ -1558,6 +1561,7 @@ module Riggle
     when ".obj" then OBJ.load(path, **options)
     when ".stl" then STL.load(path, **options)
     when ".ply" then PLY.load(path, **options)
+    when ".3mf" then ThreeMF.load(path, **options)
     else GLTF.load(path, **options)
     end
   end
@@ -1567,5 +1571,6 @@ require_relative "riggle/meshopt"
 require_relative "riggle/simplifier"
 require_relative "riggle/stl"
 require_relative "riggle/ply"
+require_relative "riggle/threemf"
 require_relative "riggle/glb"
 require_relative "riggle/obj_writer"

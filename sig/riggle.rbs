@@ -235,6 +235,7 @@ module Riggle
     def simplify: (Integer triangles, ?SubScene? sub_scene) -> Scene
     def open_edges: (?SubScene? sub_scene) -> Integer
     def volume: (?SubScene? sub_scene) -> Float
+    def write_3mf: (path) -> path
     def write_glb: (path) -> path
     def write_obj: (path) -> path
     def write_ply: (path) -> path
@@ -254,6 +255,10 @@ module Riggle
   end
 
   module PLY
+    def self.load: (path, ?normals: normals?) -> Scene
+  end
+
+  module ThreeMF
     def self.load: (path, ?normals: normals?) -> Scene
   end
 end

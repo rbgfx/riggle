@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+- Load 3MF files, the format of programs for 3D printers, with their parts, colors, textures, and units.
+- Write any model in its current pose with its colors as a 3MF file with `Scene#write_3mf` or `riggle convert model.glb model.3mf`.
+
 ## [0.10.0] - 2026-12-30
 
 - Print errors of the command also with `RUBYOPT=-W0`, which turns warnings off.

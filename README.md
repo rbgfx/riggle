@@ -1,6 +1,6 @@
 <h1 align="center">Riggle</h1>
 
-<p align="center">OBJ, glTF, STL, and PLY loading with CPU skinning for Ruby graphics.</p>
+<p align="center">OBJ, glTF, STL, PLY, and 3MF loading with CPU skinning for Ruby graphics.</p>
 
 <p align="center">
   <a href="https://rubygems.org/gems/riggle"><img src="https://badge.fury.io/rb/riggle.svg" alt="Gem Version"></a>
@@ -20,7 +20,8 @@ Riggle turns common 3D asset files into small Ruby scene objects: meshes, primit
 - OBJ loading with fan triangulation and negative indices.
 - glTF JSON and GLB loading, including data URI buffers and accessors.
 - STL and PLY loading for 3D prints and scans, as text and binary.
-- GLB, OBJ, STL, and PLY export of any model in its current pose.
+- 3MF loading with colors, textures, parts, and units, as slicers and CAD programs write them.
+- GLB, OBJ, STL, PLY, and 3MF export of any model in its current pose.
 - Simplification of scans and other detailed models to a number of triangles.
 - A command that shows what is in a model and converts it.
 - Node transforms, materials, and multiple scenes.
@@ -241,6 +242,25 @@ material when the material has one. Textures are left out, and so are lines:
 
 ~~~ruby
 Riggle.load("figure.glb").write_ply("figure.ply")
+~~~
+
+3MF is the newer format of programs for 3D printers. Riggle reads the objects on the build
+plate with their parts, colors, and textures, also from projects of Bambu Studio and
+PrusaSlicer, whose colors for the printer it does not know. All lengths become
+millimeters. Beam lattices and slices are ignored. Each object is a node:
+
+~~~ruby
+plate = Riggle.load("plate.3mf")
+plate.nodes.each { |node| puts "#{node.name || "object"}: #{node.mesh ? "mesh" : "#{node.children.length} parts"}" }
+puts "#{plate.volume.round} mm³"
+~~~
+
+`write_3mf` writes the triangles as one object with the colors of the materials and
+vertices, and without textures. Corners at the same place become one vertex, so that
+slicers see a closed shape. The numbers count as millimeters:
+
+~~~ruby
+Riggle.load("figure.glb").write_3mf("figure.3mf")
 ~~~
 
 `write_glb` keeps the materials and textures too, in one file that browsers, Blender, and

@@ -19,8 +19,8 @@ USAGE = <<~TEXT
                        [--edges COLOR] [--views]
          riggle view INPUT [--clip NAME] [--terminal] [the options of render, but not --views]
 
-  info shows what is in OBJ, glTF, STL, and PLY files.
-  convert writes a GLB, OBJ, STL, or PLY file, which the name of OUTPUT selects. --clip and --time
+  info shows what is in OBJ, glTF, STL, PLY, and 3MF files.
+  convert writes a GLB, OBJ, STL, PLY, or 3MF file, which the name of OUTPUT selects. --clip and --time
   pose an animated model, and --scale 1000 turns meters into the millimeters of most 3D printers.
   --up z turns a model whose y axis points up, as in glTF files, for 3D printers, where the z axis
   does. --up y turns it back.
@@ -35,12 +35,12 @@ USAGE = <<~TEXT
   view shows the model in a window, or in the terminal with --terminal. Drag the mouse or use the
   arrow keys to turn it, and scroll or press + and - to zoom. q quits. --clip plays an animation.
 TEXT
-WRITERS = { ".glb" => Riggle::GLB, ".obj" => Riggle::OBJ, ".stl" => Riggle::STL, ".ply" => Riggle::PLY }.freeze
+WRITERS = { ".glb" => Riggle::GLB, ".obj" => Riggle::OBJ, ".stl" => Riggle::STL, ".ply" => Riggle::PLY, ".3mf" => Riggle::ThreeMF }.freeze
 
 def load(path, images: false, **options)
   raise ArgumentError, "no such file: #{path}" unless File.file?(path)
 
-  Riggle.load(path, **(%w[.obj .stl .ply].include?(File.extname(path).downcase) ? {} : { load_images: images, **options }))
+  Riggle.load(path, **(%w[.obj .stl .ply .3mf].include?(File.extname(path).downcase) ? {} : { load_images: images, **options }))
 end
 
 def number(value) = format("%.4g", value)
@@ -240,7 +240,7 @@ begin
     raise ArgumentError, "--triangles must be greater than 0" if triangles && !triangles.positive?
 
     input, output = ARGV
-    writer = WRITERS.fetch(File.extname(output).downcase) { raise ArgumentError, "the output must end in .glb, .obj, .stl, or .ply" }
+    writer = WRITERS.fetch(File.extname(output).downcase) { raise ArgumentError, "the output must end in .glb, .obj, .stl, .ply, or .3mf" }
     scene = load(input, images: [Riggle::GLB, Riggle::OBJ].include?(writer))
     pose(scene, clip, time || 0.0) if clip || time
     if triangles

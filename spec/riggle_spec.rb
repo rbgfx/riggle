@@ -407,7 +407,7 @@ RSpec.describe Riggle do
       File.write(path, JSON.generate(document)[0..-3])
       expect { Riggle.load(path) }.to raise_error(ArgumentError, /invalid glTF JSON/)
       File.binwrite(path, "\x89PNG\r\n")
-      expect { Riggle.load(path) }.to raise_error(ArgumentError, "malformed.gltf is not an OBJ, glTF, STL, or PLY file")
+      expect { Riggle.load(path) }.to raise_error(ArgumentError, "malformed.gltf is not an OBJ, glTF, STL, PLY, or 3MF file")
       File.write(path, "\uFEFF\n #{JSON.generate(document)}")
       expect { Riggle.load(path) }.not_to raise_error
       changes.each do |message, change|
@@ -1882,6 +1882,9 @@ RSpec.describe Riggle do
     it "converts a model, in a pose and a unit" do
       expect(riggle("convert", "tent.obj", "tent.glb", "--scale", "1000").first).to eq("tent.glb\n")
       expect(Riggle.load("tent.glb").bounds.max.to_a).to eq([1000.0, 2000.0, 3000.0])
+      riggle("convert", "tent.obj", "tent.3mf", "--scale", "10")
+      expect(Riggle.load("tent.3mf").bounds.max.to_a).to eq(Riggle.load("tent.obj").bounds.max.to_a.map { |value| value * 10 })
+      expect(riggle("info", "tent.3mf").first).to include("triangles")
       riggle("convert", "move.gltf", "move.stl", "--clip", "fall", "--time", "2")
       expect(Riggle.load("move.stl").bounds.min.to_a).to eq([0.0, 4.0, 0.0])
     end
@@ -2009,14 +2012,14 @@ RSpec.describe Riggle do
       {
         ["render", "tent.obj", "tent.gif"] => "the image must end in .png, .jpg, or .jpeg",
         ["render", "tent.obj", "tent.png", "--size", "0x9"] => "invalid argument: --size 0x9",
-        ["convert", "tent.obj", "tent.fbx"] => "the output must end in .glb, .obj, .stl, or .ply",
+        ["convert", "tent.obj", "tent.fbx"] => "the output must end in .glb, .obj, .stl, .ply, or .3mf",
         ["convert", "tent.obj", "tent.stl", "--time", "1"] => "the model has no animation",
         ["convert", "move.gltf", "move.stl", "--clip", "run"] => "unknown clip: run; the model has fall",
         ["convert", "tent.obj", "tent.stl", "--scale", "0"] => "--scale must be greater than 0",
         ["convert", "tent.obj", "tent.stl", "--triangles", "0"] => "--triangles must be greater than 0",
         ["view", "tent.obj", "move.gltf"] => "view needs one file",
         ["view", "tent.obj", "--clip", "fall"] => "the model has no animation",
-        ["info", "photo.png"] => "photo.png is not an OBJ, glTF, STL, or PLY file",
+        ["info", "photo.png"] => "photo.png is not an OBJ, glTF, STL, PLY, or 3MF file",
         ["info", "none.obj"] => "no such file: none.obj"
       }.each do |arguments, message|
         _, error, status = riggle(*arguments)
