@@ -331,12 +331,15 @@ RSpec.describe "Simplifying models" do
     # The triangles on the right have corners of their own, with other places in the texture.
     split = faces.map { |corners| corners.sum { |corner| corner % 9 } > 12 ? corners.map { |corner| corner + points.length } : corners }
     uvs += uvs.map { |uv| Riggle::Vec2.new(x: uv.x + 100, y: uv.y) }
-    shapes = [0, 1, 2].product([0, 1, 2]).map do |axis, start|
+    shapes = [0, 1, 2].product([0, 1, 2], [true, false]).map do |axis, start, indexed|
       positions = (points * 2).map { |point| vector(*point.rotate(axis)) }
-      model = scene(Riggle::Primitive.new(positions: positions, uvs: uvs, indices: split.flat_map { |corners| corners.rotate(start) }))
+      indices = split.flat_map { |corners| corners.rotate(start) }
+      # Without indices, every triangle has corners of its own.
+      values = indexed ? { positions: positions, uvs: uvs, indices: indices } : { positions: positions.values_at(*indices), uvs: uvs.values_at(*indices) }
+      model = scene(Riggle::Primitive.new(**values))
       [60, 30, 15].map do |count|
         small = simplified(model, count).first
-        triangles(small).zip(small.indices.each_slice(3)).map { |triangle, corners| triangle.zip(corners).map { |point, corner| [point.rotate(-axis), small.uvs[corner].to_a] }.sort }.sort
+        triangles(small).zip((small.indices || small.positions.each_index).each_slice(3)).map { |triangle, corners| triangle.zip(corners).map { |point, corner| [point.rotate(-axis), small.uvs[corner].to_a] }.sort }.sort
       end
     end
     expect(shapes.uniq.length).to eq(1)
